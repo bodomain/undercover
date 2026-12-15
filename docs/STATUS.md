@@ -1,11 +1,30 @@
 # Status
 
-The FastAPI backend seeds the 25-claim queue into SQLite. The queue, claim details and policy wording are available through the API. The API also records decisions and simulated payments. Payouts above $1,000 require handler sign-off before the backend records a payment. The UnderCover Agent records decisions and activity through the backend. The dashboard shows the queue, claim details, decisions, live activity, and the read-only agent instructions. Handlers can sign off from a pending claim to record the simulated payment.
+The claims pilot is built. FastAPI seeds 25 waiting claims into SQLite. The UnderCover Agent reads the policy wording through the API, records an approval, decline or referral, and logs its activity. The dashboard shows the queue, claim details, decisions, live activity, and the agent's read-only instructions. SQLite records simulated payments. Payouts above $1,000 wait for a handler to sign off in the dashboard.
 
-Run `uv sync` and `npm install` at the repository root, then `npm run dev`. The API is at http://localhost:8000/docs and the dashboard is at http://localhost:5173. Run `npm run check` to check the build.
+## Run locally
 
-The default database is `undercover.sqlite3` in the repository root. Set `UNDERCOVER_DB_PATH` in the process environment to use a different file.
+From the repository root, install the dependencies and start the backend and dashboard.
 
-Set `OPENROUTER_API_KEY` in the root `.env` file. Optionally set `MODEL_NAME` there to choose a model such as `openrouter/free`. The default is `openai/gpt-6-luna` with low reasoning effort.
+```sh
+uv sync
+npm install
+npm run dev
+```
 
-With the backend running, use `uv run -m agent` for all waiting claims in queue order or `uv run -m agent CLM-1001` for one claim.
+Open the dashboard at <http://localhost:5173> or the API docs at <http://localhost:8000/docs>. The default database is `undercover.sqlite3` in the repository root. Set `UNDERCOVER_DB_PATH` in the process environment to use a different file.
+
+Set `OPENROUTER_API_KEY` in the root `.env` file before running the agent. The default model is `openai/gpt-6-luna` with low reasoning effort. Set `MODEL_NAME` in `.env` to choose another model, such as `openrouter/free`.
+
+With the backend running, use either command in a second terminal.
+
+```sh
+uv run -m agent
+uv run -m agent CLM-1001
+```
+
+The first command works all waiting claims in queue order. The second works one claim. If a simulated payment fails after a decision has been recorded, retry the payment from the API docs using the saved approval's `approved_amount_cents`. The API returns the existing payment if a retry follows a successful write.
+
+## Check the build
+
+Run `npm run check` at the repository root. Tests use scripted model responses or deterministic API operations. Playwright starts its own backend and dashboard and seeds its SQLite database in `e2e/test-results/`, separate from the development database.

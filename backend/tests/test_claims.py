@@ -57,7 +57,7 @@ def test_seeding_only_needs_pilot_sources(tmp_path: Path) -> None:
 
 
 def test_reopening_preserves_order_and_state(tmp_path: Path) -> None:
-    path = tmp_path / "test.sqlite3"
+    path = tmp_path / "local" / "test.sqlite3"
     store = Store(path, DATA)
     with TestClient(create_app(path)) as client:
         before = client.get("/api/claims").json()

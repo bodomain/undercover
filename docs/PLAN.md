@@ -62,8 +62,8 @@ Live updates and sign-off were also verified in the project's Playwright Chromiu
 
 Exercise the working application with isolated SQLite state and deterministic outcomes. Keep the end-to-end checks repeatable on Windows and macOS with the existing npm and uv workflow. Use temporary test data for mutations so repeated runs leave the developer's queue intact.
 
-- [ ] `npm run e2e` passes against the real backend and dashboard, covering queue-to-detail navigation, read-only instructions, activity and status updates, direct payment blocked before sign-off, and exactly one payment recorded after sign-off. Tests use a stub model or deterministic API steps and run without an OpenRouter key.
-- [ ] Run `npm run check` and verify exit status 0, including Ruff, Pyright, pytest, ESLint, Prettier, TypeScript, Vitest, and Playwright. Confirm the existing 80% coverage thresholds pass for Python and TypeScript.
-- [ ] `docs/STATUS.md` lists `uv sync`, `npm install`, `npm run dev`, `uv run -m agent`, `uv run -m agent CLM-1001`, and `npm run check`, along with the local URLs, database location, and how to set `OPENROUTER_API_KEY` and `MODEL_NAME` in `.env`.
+- [x] `npm run e2e` passes against the real backend and dashboard, covering queue-to-detail navigation, read-only instructions, activity and status updates, direct payment blocked before sign-off, and exactly one payment recorded after sign-off. Tests use a stub model or deterministic API steps and run without an OpenRouter key.
+- [x] Run `npm run check` and verify exit status 0, including Ruff, Pyright, pytest, ESLint, Prettier, TypeScript, Vitest, and Playwright. Confirm the existing 80% coverage thresholds pass for Python and TypeScript.
+- [x] `docs/STATUS.md` lists `uv sync`, `npm install`, `npm run dev`, `uv run -m agent`, `uv run -m agent CLM-1001`, and `npm run check`, along with the local URLs, database location, and how to set `OPENROUTER_API_KEY` and `MODEL_NAME` in `.env`.
 
 During implementation, verify and tick each phase's criteria, update [STATUS.md](STATUS.md), and commit the phase with the pre-commit hook. Stub tests verify the workflow. Measuring decision and payout accuracy against handler decisions is a separate evaluation, with the answer key kept outside the agent, API, and queue. Access to `data/evals/` requires a request from the student.
