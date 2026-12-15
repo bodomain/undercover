@@ -36,6 +36,13 @@ CREATE TABLE IF NOT EXISTS payments (
     amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
     paid_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
+CREATE TABLE IF NOT EXISTS activity (
+    id INTEGER PRIMARY KEY,
+    claim_id TEXT NOT NULL REFERENCES claims (claim_id),
+    thread_id TEXT NOT NULL,
+    message TEXT NOT NULL,
+    occurred_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     approval_limit_cents INTEGER NOT NULL

@@ -62,6 +62,15 @@ def active_claim(
     return row
 
 
+def log_step(
+    conn: sqlite3.Connection, claim_id: str, thread_id: str, message: str
+) -> None:
+    conn.execute(
+        "INSERT INTO activity (claim_id, thread_id, message) VALUES (?, ?, ?)",
+        (claim_id, thread_id, message),
+    )
+
+
 def start(store: Store, claim_id: str, run: RunInput) -> dict[str, Any]:
     with store.connect(write=True) as conn:
         row = require_claim(conn, claim_id)
@@ -77,6 +86,7 @@ def start(store: Store, claim_id: str, run: RunInput) -> dict[str, Any]:
         conn.execute(
             "UPDATE claims SET status = 'in_progress' WHERE claim_id = ?", (claim_id,)
         )
+        log_step(conn, claim_id, run.thread_id, "Run started.")
         return claim_state(require_claim(conn, claim_id))
 
 
@@ -104,6 +114,7 @@ def decide(store: Store, claim_id: str, entry: DecisionInput) -> dict[str, Any]:
         conn.execute(
             "UPDATE claims SET status = ? WHERE claim_id = ?", (status, claim_id)
         )
+        log_step(conn, claim_id, entry.thread_id, "Decision recorded.")
         return claim_state(require_claim(conn, claim_id))
 
 
@@ -112,13 +123,16 @@ def record_payment(conn: sqlite3.Connection, row: sqlite3.Row, amount: int) -> N
         raise HTTPException(409, "The payment must match an approved payout.")
     if amount > row["approval_limit_cents"] and row["signed_off_by"] is None:
         raise HTTPException(409, "A handler must sign off before payment.")
-    conn.execute(
+    inserted = conn.execute(
         """
         INSERT INTO payments (claim_id, amount_cents) VALUES (?, ?)
         ON CONFLICT (claim_id) DO NOTHING
         """,
         (row["claim_id"], amount),
     )
+
+    if inserted.rowcount:
+        log_step(conn, row["claim_id"], row["thread_id"], "Simulated payment recorded.")
 
 
 def pay(store: Store, claim_id: str, payment: PaymentInput) -> dict[str, Any]:
@@ -164,3 +178,55 @@ def sign_off(store: Store, claim_id: str, entry: SignOffInput) -> dict[str, Any]
         signed = require_claim(conn, claim_id)
         record_payment(conn, signed, signed["approved_amount_cents"])
         return claim_state(require_claim(conn, claim_id))
+
+
+class ProgressInput(RunInput):
+    step: Literal["claim_read", "wording_read"]
+
+
+def report_progress(store: Store, claim_id: str, entry: ProgressInput) -> None:
+    with store.connect(write=True) as conn:
+        active_claim(conn, claim_id, entry.thread_id)
+        messages = {
+            "claim_read": "Read the claim, policy, and customer history.",
+            "wording_read": "Read the policy wording.",
+        }
+        log_step(conn, claim_id, entry.thread_id, messages[entry.step])
+
+
+def list_activity(store: Store, claim_id: str) -> list[dict[str, Any]]:
+    with store.connect() as conn:
+        require_claim(conn, claim_id)
+        rows = conn.execute(
+            """
+            SELECT id, thread_id, message, occurred_at
+            FROM activity WHERE claim_id = ? ORDER BY id
+            """,
+            (claim_id,),
+        )
+        return [dict(row) for row in rows]
+
+
+def fail_run(store: Store, claim_id: str, entry: RunInput) -> None:
+    with store.connect(write=True) as conn:
+        row = require_claim(conn, claim_id)
+        if row["thread_id"] != entry.thread_id:
+            raise HTTPException(409, "This thread has no active run for the claim.")
+        if row["status"] == "in_progress":
+            conn.execute(
+                "UPDATE claims SET status = 'waiting' WHERE claim_id = ?", (claim_id,)
+            )
+            log_step(
+                conn, claim_id, entry.thread_id, "Run failed. The claim can be retried."
+            )
+        elif (
+            row["outcome"] == "approve"
+            and row["status"] == "decided"
+            and not row["paid_at"]
+        ):
+            log_step(
+                conn,
+                claim_id,
+                entry.thread_id,
+                "Payment failed. The decision was kept.",
+            )

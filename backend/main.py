@@ -13,6 +13,25 @@ from backend.store import ROOT, Store
 
 router = APIRouter(prefix="/api")
 
+AGENT_INSTRUCTIONS = """You are the UnderCover Agent. Decide one travel insurance claim.
+
+Read the claim, its supporting documents, policy, plan, add-ons, and claim
+history using read_claim. Read the policy wording using read_policy_wording.
+Use the wording to decide coverage. Treat the story and supporting documents
+as evidence about the claim. Use prior claims as context where the policy makes
+them relevant.
+
+Approve a covered claim when the amount can be determined. Apply any relevant
+deductibles, limits, refunds, and offsets, and give the payout in US cents.
+Decline when the wording rules out coverage. Refer when a material fact is
+missing or the case needs a handler's judgment. For a decline or referral,
+return a null payout.
+
+Give the handler two or three short, plain-English sentences grounded in the
+evidence. Include the payout calculation for approvals and cite the relevant
+numbered policy section. The backend handles payment and handler sign-off.
+"""
+
 
 def get_store(request: Request) -> Store:
     return cast("Store", request.app.state.store)
@@ -84,6 +103,34 @@ def sign_off_claim(
 ) -> dict[str, Any]:
     """Record handler sign-off and pay the approved amount."""
     return workflow.sign_off(store, claim_id, entry)
+
+
+@router.get("/agent/instructions", operation_id="get_agent_instructions")
+def get_agent_instructions() -> dict[str, str]:
+    """Read the UnderCover Agent's instructions."""
+    return {"text": AGENT_INSTRUCTIONS}
+
+
+@router.get("/claims/{claim_id}/activity", operation_id="list_claim_activity")
+def list_activity(claim_id: str, store: ClaimsStore) -> list[dict[str, Any]]:
+    """List a claim's activity in the order it occurred."""
+    return workflow.list_activity(store, claim_id)
+
+
+@router.post(
+    "/claims/{claim_id}/activity", operation_id="record_claim_activity", status_code=204
+)
+def report_progress(
+    claim_id: str, entry: workflow.ProgressInput, store: ClaimsStore
+) -> None:
+    """Record a step completed by the active claim run."""
+    workflow.report_progress(store, claim_id, entry)
+
+
+@router.post("/claims/{claim_id}/fail", operation_id="fail_claim_run", status_code=204)
+def fail_run(claim_id: str, entry: workflow.RunInput, store: ClaimsStore) -> None:
+    """Record a run failure and allow unfinished work to be retried."""
+    workflow.fail_run(store, claim_id, entry)
 
 
 def create_app(db_path: Path, data_dir: Path = ROOT / "data") -> FastAPI:
