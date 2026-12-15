@@ -27,7 +27,7 @@ Add separate start, decision, payment, and sign-off operations under `/api/claim
 
 ## Phase 3 — Run the agent from the command line
 
-Keep the LangChain `create_agent` entry point `run(claim_id, thread_id)` and the existing OpenRouter model configuration. Load the agent's system instructions from a read-only backend endpoint, and have it read the claim and policy wording through API-backed tools. Instruct it to apply the policy and plan limits, calculate the payout when it approves, and cite the policy in a two- or three-sentence explanation. Use Python to start the run, save the model's outcome through the decision operation, and request a simulated payment through the separate operation for approvals at or below the limit.
+Keep the LangChain `create_agent` entry point `run(claim_id, thread_id)` and the OpenCode Console model configuration. Load the agent's system instructions from a read-only backend endpoint, and have it read the claim and policy wording through API-backed tools. Instruct it to apply the policy and plan limits, calculate the payout when it approves, and cite the policy in a two- or three-sentence explanation. Use Python to start the run, save the model's outcome through the decision operation, and request a simulated payment through the separate operation for approvals at or below the limit.
 
 Write timestamped activity to SQLite as steps happen, using brief descriptions of observable actions such as reading the claim, checking the wording, or recording a decision. Expose activity in order through the API. If a handled failure occurs before a decision, record the failure and return that run's claim to waiting for a retry. If the decision was already saved, retain it and allow an eligible unpaid approval to be completed through the payment operation.
 
@@ -35,7 +35,7 @@ Write timestamped activity to SQLite as steps happen, using brief descriptions o
 - [x] Stub-model tests exercise approval, decline, and referral through `run(claim_id, thread_id)` and the real FastAPI operations. A small approval records a simulated payment. A larger approval ends waiting for sign-off with no payment. Declines and referrals each retain their reasons and policy citation.
 - [x] In a stub run paused between steps, `GET /api/claims/{claim_id}/activity` returns 200 and the steps already recorded for that claim in order. A handled failure before the decision returns the claim to waiting, and a new run can retry with a fresh thread ID. A failure during payment preserves the saved decision, and a payment retry records exactly one payment.
 - [x] CLI tests verify that `uv run -m agent` attempts waiting claims sequentially in queue order and skips other states. `uv run -m agent CLM-1001` targets only that claim. The output identifies each claim and its outcome or failure. A failed claim yields a nonzero exit status while allowing the remaining queue to run. Invalid usage or an unknown claim yields a clear error and a nonzero exit status.
-- [x] Configuration tests verify `openai/gpt-6-luna` with low reasoning effort by default and honor `MODEL_NAME` when set. `npm run check:python` passes with the stub model.
+- [x] Configuration tests verify `gpt-6-luna` with low reasoning effort by default and honor `MODEL_NAME` when set. `npm run check:python` passes with the stub model.
 
 ## Phase 4 — Build the handler's read views
 
@@ -62,8 +62,8 @@ Live updates and sign-off were also verified in the project's Playwright Chromiu
 
 Exercise the working application with isolated SQLite state and deterministic outcomes. Keep the end-to-end checks repeatable on Windows and macOS with the existing npm and uv workflow. Use temporary test data for mutations so repeated runs leave the developer's queue intact.
 
-- [x] `npm run e2e` passes against the real backend and dashboard, covering queue-to-detail navigation, read-only instructions, activity and status updates, direct payment blocked before sign-off, and exactly one payment recorded after sign-off. Tests use a stub model or deterministic API steps and run without an OpenRouter key.
+- [x] `npm run e2e` passes against the real backend and dashboard, covering queue-to-detail navigation, read-only instructions, activity and status updates, direct payment blocked before sign-off, and exactly one payment recorded after sign-off. Tests use a stub model or deterministic API steps and run without an OpenCode API key.
 - [x] Run `npm run check` and verify exit status 0, including Ruff, Pyright, pytest, ESLint, Prettier, TypeScript, Vitest, and Playwright. Confirm the existing 80% coverage thresholds pass for Python and TypeScript.
-- [x] `docs/STATUS.md` lists `uv sync`, `npm install`, `npm run dev`, `uv run -m agent`, `uv run -m agent CLM-1001`, and `npm run check`, along with the local URLs, database location, and how to set `OPENROUTER_API_KEY` and `MODEL_NAME` in `.env`.
+- [x] `docs/STATUS.md` lists `uv sync`, `npm install`, `npm run dev`, `uv run -m agent`, `uv run -m agent CLM-1001`, and `npm run check`, along with the local URLs, database location, and how to set `OPENCODE_API_KEY` and `MODEL_NAME` in `.env`.
 
 During implementation, verify and tick each phase's criteria, update [STATUS.md](STATUS.md), and commit the phase with the pre-commit hook. Stub tests verify the workflow. Measuring decision and payout accuracy against handler decisions is a separate evaluation, with the answer key kept outside the agent, API, and queue. Access to `data/evals/` requires a request from the student.

@@ -14,7 +14,7 @@ npm run dev
 
 Open the dashboard at <http://localhost:5173> or the API docs at <http://localhost:8000/docs>. The default database is `undercover.sqlite3` in the repository root. Set `UNDERCOVER_DB_PATH` in the process environment to use a different file.
 
-Set `OPENROUTER_API_KEY` in the root `.env` file before running the agent. The default model is `openai/gpt-6-luna` with low reasoning effort. Set `MODEL_NAME` in `.env` to choose another model, such as `openrouter/free`.
+The agent uses OpenCode Console. Set `OPENCODE_API_KEY` in the root `.env` file and make sure your Console account has credits. The default model is `gpt-6-luna` with low reasoning effort. Set `MODEL_NAME` in `.env` to use another OpenCode Console model, such as `gpt-6-sol`. OpenCode reserves its free chat models for the OpenCode client. See the [OpenCode inference documentation](https://opencode.ai/docs/console/api/inference).
 
 With the backend running, use either command in a second terminal.
 

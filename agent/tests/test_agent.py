@@ -9,7 +9,7 @@ from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatResult
-from pydantic import Field, ValidationError
+from pydantic import Field, SecretStr, ValidationError
 
 from agent import __main__ as cli
 from agent import main
@@ -193,16 +193,25 @@ def test_payment_failure_keeps_decision(
 
 
 def test_model_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "old-provider-key")
+    with pytest.raises(ValueError, match="OPENCODE_API_KEY"):
         main.model()
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    monkeypatch.setenv("OPENCODE_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    assert main.model().model_name == "openai/gpt-6-luna"
-    assert main.model().reasoning_effort == "low"
-    monkeypatch.setenv("MODEL_NAME", "openrouter/free")
-    assert main.model().model_name == "openrouter/free"
-    assert main.model().reasoning_effort is None
+    default = main.model()
+    assert default.model_name == "gpt-6-luna"
+    assert default.reasoning_effort == "low"
+    assert default.openai_api_base == "https://opencode.ai/inference/openai/v1"
+    assert default.use_responses_api is False
+    assert isinstance(default.openai_api_key, SecretStr)
+    assert default.openai_api_key.get_secret_value() == "test-key"
+
+    monkeypatch.setenv("MODEL_NAME", "gpt-6-sol")
+    override = main.model()
+    assert override.model_name == "gpt-6-sol"
+    assert override.reasoning_effort is None
 
 
 def test_recommendation_amount_must_match_outcome() -> None:

@@ -14,8 +14,8 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints, model_valid
 
 load_dotenv()
 
-DEFAULT_MODEL = "openai/gpt-6-luna"
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_MODEL = "gpt-6-luna"
+OPENCODE_BASE_URL = "https://opencode.ai/inference/openai/v1"
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
@@ -57,13 +57,14 @@ def read_json(client: httpx.Client, path: str) -> Any:
 def model() -> ChatOpenAI:
     """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
     name = os.getenv("MODEL_NAME")
-    api_key = os.getenv("OPENROUTER_API_KEY")
+    api_key = os.getenv("OPENCODE_API_KEY")
     if not api_key:
-        raise ValueError("Set OPENROUTER_API_KEY in .env to run the agent.")
+        raise ValueError("Set OPENCODE_API_KEY in .env to run the agent.")
     return ChatOpenAI(
         model=name or DEFAULT_MODEL,
-        base_url=OPENROUTER_BASE_URL,
+        base_url=OPENCODE_BASE_URL,
         api_key=SecretStr(api_key),
+        use_responses_api=False,
         reasoning_effort=None if name else "low",
     )
 
