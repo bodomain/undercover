@@ -52,9 +52,11 @@ Browser verification used the project's Playwright Chromium because Playwright M
 
 Poll the queue and selected claim's detail and activity while the dashboard is open. This lets a handler watch a separate CLI run without refreshing the page. Display timestamped steps on the claim, and offer an eligible handler selector and sign-off action only while the claim is waiting for sign-off. Refresh claim state after submitting so the UI reflects what the backend recorded.
 
-- [ ] In Playwright MCP, open a waiting claim and advance a deterministic run through the backend in several steps. Verify that the open dashboard shows in progress, adds activity as each step is recorded, and updates the detail and queue to the final state without a manual refresh.
-- [ ] In Playwright MCP, open an approval above $1,000. Verify it shows waiting for sign-off and no payment. Pick an eligible handler, sign off, and verify that the detail shows decided, the handler's name, and the exact payment amount. Reload and verify the same result and that the sign-off action is no longer available.
-- [ ] React tests verify that sign-off appears only for eligible claim states, submits the chosen handler once while the request is pending, and handles a stale or failed submission without showing a payment as successful. Activity updates stay scoped to the current claim when the user navigates. `npm run check:ts` passes.
+- [x] In Playwright MCP, open a waiting claim and advance a deterministic run through the backend in several steps. Verify that the open dashboard shows in progress, adds activity as each step is recorded, and updates the detail and queue to the final state without a manual refresh.
+- [x] In Playwright MCP, open an approval above $1,000. Verify it shows waiting for sign-off and no payment. Pick an eligible handler, sign off, and verify that the detail shows decided, the handler's name, and the exact payment amount. Reload and verify the same result and that the sign-off action is no longer available.
+- [x] React tests verify that sign-off appears only for eligible claim states, submits the chosen handler once while the request is pending, and handles a stale or failed submission without showing a payment as successful. Activity updates stay scoped to the current claim when the user navigates. `npm run check:ts` passes.
+
+Live updates and sign-off were also verified in the project's Playwright Chromium.
 
 ## Phase 6 — Verify the pilot and document how to run it
 

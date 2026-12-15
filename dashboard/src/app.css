@@ -443,3 +443,80 @@ details[open] summary {
     justify-self: start;
   }
 }
+
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.activity-list li {
+  display: grid;
+  grid-template-columns: minmax(9rem, auto) 1fr;
+  gap: 0.65rem;
+  padding-block: 0.52rem;
+  align-items: baseline;
+}
+
+.activity-list time {
+  color: var(--slate);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
+.sign-off {
+  margin-top: 1.15rem;
+}
+
+.sign-off label {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+
+.sign-off-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.sign-off select,
+.sign-off button {
+  min-height: 2.6rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: 0.55rem;
+  font: inherit;
+}
+
+.sign-off select {
+  max-width: 100%;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid #6f8991;
+}
+
+.sign-off button {
+  background: var(--green);
+  color: var(--night);
+  border: 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.sign-off button:disabled {
+  background: #cdd8db;
+  cursor: default;
+}
+
+.sign-off [role="alert"] {
+  margin-top: 0.55rem;
+  color: #861735;
+}
+
+@media (max-width: 36rem) {
+  .activity-list li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+}

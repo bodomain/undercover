@@ -73,38 +73,71 @@ export interface Claim extends QueueClaim {
   payment: { amount_cents: number; paid_at: string } | null;
 }
 
+export interface ActivityStep {
+  id: number;
+  thread_id: string;
+  message: string;
+  occurred_at: string;
+}
+
+export interface Handler {
+  handler_id: string;
+  name: string;
+}
+
+export const LIVE_REFRESH_MS = 1_200;
+
 type Resource<T> =
   | { kind: "loading" }
   | { kind: "missing" }
   | { kind: "error" }
   | { kind: "ready"; data: T };
 
-export function useResource<T>(path: string): Resource<T> {
+export function useResource<T>(
+  path: string,
+  { pollMs = 0, version = 0 }: { pollMs?: number; version?: number } = {},
+): Resource<T> {
   const [resource, setResource] = useState<Resource<T>>({ kind: "loading" });
 
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
 
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    function publish(next: Resource<T>) {
+      if (!signal.aborted) {
+        setResource((current) =>
+          next.kind === "error" && current.kind === "ready" ? current : next,
+        );
+      }
+    }
+
     async function load() {
       try {
         const response = await fetch(path, { signal });
         if (response.ok) {
-          const data = (await response.json()) as T;
-          if (!signal.aborted) setResource({ kind: "ready", data });
-        } else if (!signal.aborted) {
-          setResource({ kind: response.status === 404 ? "missing" : "error" });
+          publish({ kind: "ready", data: (await response.json()) as T });
+        } else {
+          publish({ kind: response.status === 404 ? "missing" : "error" });
         }
       } catch {
-        if (!signal.aborted) setResource({ kind: "error" });
+        publish({ kind: "error" });
+      } finally {
+        if (pollMs && !signal.aborted) {
+          timer = setTimeout(() => {
+            void load();
+          }, pollMs);
+        }
       }
     }
 
     void load();
     return () => {
       controller.abort();
+      clearTimeout(timer);
     };
-  }, [path]);
+  }, [path, pollMs, version]);
 
   return resource;
 }

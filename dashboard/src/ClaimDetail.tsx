@@ -1,7 +1,9 @@
-import { useResource } from "./api";
+import { useState } from "react";
+import { LIVE_REFRESH_MS, useResource } from "./api";
 import type { Claim, Decision } from "./api";
 import { date, money, words } from "./format";
 import { LoadState, Status } from "./presentation";
+import { ActivityPanel, SignOff } from "./ClaimActions";
 
 const outcomes: Record<Decision["outcome"], string> = {
   approve: "Approved",
@@ -9,7 +11,10 @@ const outcomes: Record<Decision["outcome"], string> = {
   refer: "Referred",
 };
 
-function DecisionPanel({ claim }: Readonly<{ claim: Claim }>) {
+function DecisionPanel({
+  claim,
+  onSignOffChange,
+}: Readonly<{ claim: Claim; onSignOffChange: () => void }>) {
   const { decision, payment, sign_off: signOff } = claim;
   return (
     <section className="panel decision" aria-labelledby="decision">
@@ -46,6 +51,9 @@ function DecisionPanel({ claim }: Readonly<{ claim: Claim }>) {
         </>
       ) : (
         <p className="muted">No decision recorded.</p>
+      )}
+      {claim.status === "waiting_for_sign_off" && (
+        <SignOff claimId={claim.claim_id} onChange={onSignOffChange} />
       )}
     </section>
   );
@@ -247,9 +255,15 @@ function HistoryPanel({ claim }: Readonly<{ claim: Claim }>) {
 }
 
 export function ClaimDetail({ claimId }: Readonly<{ claimId: string }>) {
+  const [version, setVersion] = useState(0);
   const resource = useResource<Claim>(
     `/api/claims/${encodeURIComponent(claimId)}`,
+    { pollMs: LIVE_REFRESH_MS, version },
   );
+
+  function refreshClaim() {
+    setVersion((previous) => previous + 1);
+  }
 
   return (
     <>
@@ -274,7 +288,11 @@ export function ClaimDetail({ claimId }: Readonly<{ claimId: string }>) {
           </header>
           <div className="detail-layout">
             <div className="detail-column">
-              <DecisionPanel claim={resource.data} />
+              <DecisionPanel
+                claim={resource.data}
+                onSignOffChange={refreshClaim}
+              />
+              <ActivityPanel claimId={claimId} />
               <ClaimEvidence claim={resource.data} />
             </div>
             <div className="detail-column">

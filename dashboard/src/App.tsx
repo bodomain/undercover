@@ -1,4 +1,4 @@
-import { useResource } from "./api";
+import { LIVE_REFRESH_MS, useResource } from "./api";
 import type { QueueClaim } from "./api";
 import { ClaimDetail } from "./ClaimDetail";
 import { money } from "./format";
@@ -6,7 +6,9 @@ import { LoadState, Status } from "./presentation";
 import "./app.css";
 
 function Queue() {
-  const queue = useResource<QueueClaim[]>("/api/claims");
+  const queue = useResource<QueueClaim[]>("/api/claims", {
+    pollMs: LIVE_REFRESH_MS,
+  });
   if (queue.kind !== "ready") {
     return (
       <>
