@@ -1,0 +1,445 @@
+@import url("https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+:root {
+  font-family: "Instrument Sans", system-ui, sans-serif;
+  color: #073b4c;
+  background: #f0f4f5;
+  font-synthesis: none;
+  --ink: #073b4c;
+  --slate: #48616a;
+  --surface: #fff;
+  --soft: #edf4f5;
+  --night: #04232e;
+  --sea-mist: #cdd8db;
+  --green: #06d6a0;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-width: 20rem;
+}
+a {
+  color: inherit;
+}
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 3px solid #118ab2;
+  outline-offset: 3px;
+}
+
+h1,
+h2,
+h3,
+p,
+dl {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(2.1rem, 5vw, 3.35rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+}
+h2 {
+  font-size: 1.45rem;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+h3 {
+  font-size: 1rem;
+  margin-top: 1.65rem;
+}
+p {
+  line-height: 1.55;
+}
+small {
+  font-size: 0.83rem;
+}
+.muted {
+  color: var(--slate);
+}
+.money,
+.identifier {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.identifier {
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+.capitalize {
+  text-transform: capitalize;
+}
+.shell {
+  width: min(100% - 3.5rem, 74rem);
+  margin-inline: auto;
+}
+.main {
+  padding-block: clamp(2rem, 5vw, 4.25rem);
+}
+
+.masthead {
+  color: var(--sea-mist);
+  background: var(--night);
+}
+.masthead-inner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  min-height: 5rem;
+}
+.wordmark {
+  display: inline-flex;
+  gap: 0.7rem;
+  align-items: center;
+  text-decoration: none;
+  color: white;
+  font-size: 1.17rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.wordmark small {
+  display: block;
+  color: var(--sea-mist);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.mark {
+  display: grid;
+  width: 2.45rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 0.78rem;
+  background: var(--green);
+  color: var(--night);
+  font-size: 1.37rem;
+}
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+nav a {
+  padding: 0.63rem 0.9rem;
+  font-weight: 600;
+  font-size: 0.87rem;
+  text-decoration: none;
+  border-radius: 0.55rem;
+}
+nav a[aria-current="page"],
+nav a:hover {
+  background: var(--ink);
+  color: white;
+}
+
+.queue-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+.queue-heading p {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  padding-bottom: 0.16rem;
+}
+.queue-panel,
+.panel {
+  background: var(--surface);
+  border-radius: 1.12rem;
+}
+.queue-panel {
+  padding: 0.55rem;
+}
+.queue-list,
+.line-items,
+.evidence-list,
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.queue-cells {
+  display: grid;
+  grid-template-columns: 7.25rem minmax(0, 1fr) 10.25rem 8.25rem;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.9rem 1rem;
+}
+.queue-cells > :last-child {
+  text-align: right;
+}
+.queue-labels {
+  color: var(--slate);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+.queue-row {
+  border-radius: 0.62rem;
+  color: var(--ink);
+  text-decoration: none;
+  min-height: 3.1rem;
+}
+.queue-list li:nth-child(odd) .queue-row {
+  background: #f4f8f8;
+}
+.queue-list li .queue-row:hover {
+  background: #ddf6ef;
+}
+.queue-summary {
+  font-weight: 600;
+  min-width: 0;
+}
+.queue-row .money {
+  font-size: 0.86rem;
+}
+.status {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 0.28rem;
+  width: fit-content;
+  padding: 0.29rem 0.58rem;
+  border-radius: 1rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.status--waiting {
+  color: #214e5d;
+  background: #e2ecef;
+}
+.status--in_progress {
+  color: #fff;
+  background: #08718d;
+}
+.status--waiting_for_sign_off {
+  color: #4a3500;
+  background: #ffc145;
+}
+.status--decided {
+  color: #073b4c;
+  background: #9af0d7;
+}
+
+.back {
+  display: inline-block;
+  margin-bottom: 1.45rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.back:hover {
+  text-decoration: underline;
+}
+.detail-heading {
+  display: flex;
+  gap: 1.4rem;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-bottom: 1.65rem;
+}
+.detail-heading h1 {
+  max-width: 20ch;
+  margin-block: 0.45rem;
+}
+.claim-total {
+  display: grid;
+  justify-items: end;
+  gap: 0.36rem;
+  flex-shrink: 0;
+}
+.claim-total .status {
+  justify-self: end;
+}
+.claim-total .money {
+  font-size: 1.55rem;
+  font-weight: 600;
+}
+.claim-total .muted {
+  font-size: 0.8rem;
+}
+.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+.detail-column {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-width: 0;
+}
+.panel {
+  padding: clamp(1.1rem, 3vw, 1.85rem);
+}
+.panel h2 {
+  margin-bottom: 0.85rem;
+}
+.panel p {
+  max-width: 68ch;
+}
+.decision {
+  background: #e1f4ef;
+}
+.outcome,
+.policy-name {
+  font-size: 1.18rem;
+  font-weight: 700;
+}
+.policy-cite {
+  margin-top: 0.6rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+.facts dt,
+.terms dt {
+  color: var(--slate);
+  font-size: 0.8rem;
+}
+.facts dd,
+.terms dd,
+.add-ons dd {
+  margin: 0.22rem 0 0;
+  font-size: 0.89rem;
+  overflow-wrap: anywhere;
+}
+.line-items,
+.evidence-list {
+  margin-top: 0.65rem;
+}
+.line-items li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.6rem 0.7rem;
+}
+.line-items li:nth-child(odd),
+.evidence-list details,
+.plan-terms,
+.history-list li {
+  background: var(--soft);
+  border-radius: 0.58rem;
+}
+.line-items small {
+  display: block;
+  margin-top: 0.15rem;
+}
+.evidence-list li + li,
+.history-list li + li {
+  margin-top: 0.5rem;
+}
+.evidence-list details,
+.plan-terms,
+.history-list li {
+  padding: 0.7rem 0.82rem;
+}
+summary {
+  font-size: 0.91rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+details[open] summary {
+  margin-bottom: 0.55rem;
+}
+.plan-terms,
+.history-list {
+  margin-top: 1rem;
+}
+.terms > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.8rem;
+  margin-top: 0.32rem;
+}
+.add-ons,
+.history-list .identifier {
+  margin-top: 0.45rem;
+}
+.add-ons dt {
+  font-weight: 600;
+}
+.instructions {
+  margin-top: 1.5rem;
+}
+.instructions pre {
+  font-family: var(--mono);
+  font-size: 0.88rem;
+  margin: 0;
+  line-height: 1.72;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 48rem) {
+  .shell {
+    width: calc(100% - 2rem);
+  }
+  .queue-cells {
+    grid-template-columns: 5.85rem minmax(0, 1fr) 8.7rem 6.85rem;
+    gap: 0.55rem;
+  }
+  .detail-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 36rem) {
+  .masthead-inner {
+    display: grid;
+    justify-content: start;
+    gap: 0.4rem;
+    padding-block: 0.75rem;
+  }
+  nav a:first-child {
+    margin-left: -0.2rem;
+  }
+  nav a {
+    padding-inline: 0.55rem;
+  }
+  .queue-cells {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.45rem 0.65rem;
+    padding: 0.65rem;
+  }
+  .queue-labels {
+    display: none;
+  }
+  .queue-summary {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+  .queue-row .status {
+    grid-area: 3 / 1 / 4 / 2;
+  }
+  .queue-row .money {
+    grid-area: 1 / 2 / 2 / 3;
+  }
+  .detail-heading {
+    align-items: start;
+    flex-direction: column;
+  }
+  .claim-total {
+    justify-items: start;
+  }
+  .claim-total .status {
+    justify-self: start;
+  }
+}

@@ -41,10 +41,12 @@ Write timestamped activity to SQLite as steps happen, using brief descriptions o
 
 Use the existing React, Vite, and TypeScript app and its API proxy. The queue shows claim IDs, summaries, amounts claimed, and all four workflow states. A claim detail view shows the claim, supporting documents, policy and relevant plan terms, claim history, and any decision, explanation, policy citation, and payment status. Add a read-only agent instructions view that fetches the same backend text used by the agent. Use the typography, palette, and rounded surfaces from [BRAND.md](BRAND.md), with clear text labels for each status and US dollar formatting.
 
-- [ ] With `npm run dev` and a fresh seed database, open the queue using Playwright MCP. Verify 25 rows in queue order and navigate to `CLM-1001`. Its detail shows the story, itemized amounts, supporting documents, policy, and prior claims. The claimed amount appears as `$420.00`.
-- [ ] In Playwright MCP, inspect a claim with a recorded decision and verify that the outcome, reason, policy section, and any approved and paid amounts are distinguishable. Open Agent Instructions, compare the text to `GET /api/agent/instructions`, and verify that the screen has no editing controls.
-- [ ] Use Playwright MCP at desktop and narrow widths to verify that the queue, claim details, and instructions remain readable and navigable. React tests cover loading, empty, missing-claim, and API error states, the four workflow labels, and money formatting.
-- [ ] `npm run check:ts` passes with strict TypeScript and at least 80% coverage.
+- [x] With `npm run dev` and a fresh seed database, open the queue using Playwright MCP. Verify 25 rows in queue order and navigate to `CLM-1001`. Its detail shows the story, itemized amounts, supporting documents, policy, and prior claims. The claimed amount appears as `$420.00`.
+- [x] In Playwright MCP, inspect a claim with a recorded decision and verify that the outcome, reason, policy section, and any approved and paid amounts are distinguishable. Open Agent Instructions, compare the text to `GET /api/agent/instructions`, and verify that the screen has no editing controls.
+- [x] Use Playwright MCP at desktop and narrow widths to verify that the queue, claim details, and instructions remain readable and navigable. React tests cover loading, empty, missing-claim, and API error states, the four workflow labels, and money formatting.
+- [x] `npm run check:ts` passes with strict TypeScript and at least 80% coverage.
+
+Browser verification used the project's Playwright Chromium because Playwright MCP could not launch its configured Chrome executable.
 
 ## Phase 5 — Show live activity and let handlers sign off
 
