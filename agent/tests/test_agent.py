@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.callbacks import CallbackManagerForLLMRun
@@ -84,17 +85,27 @@ def scripted(outcome: str, cents: int | None) -> list[AIMessage]:
 
 
 @pytest.mark.parametrize(
-    ("outcome", "cents", "status", "label"),
+    ("outcome", "cents", "expected"),
     [
-        ("approve", 42_000, "decided", "Approved"),
-        ("approve", 100_001, "waiting_for_sign_off", "Approved (waiting for sign-off)"),
-        ("decline", None, "decided", "Declined"),
-        ("refer", None, "decided", "Referred"),
+        ("approve", 42_000, ("decided", "Approved")),
+        (
+            "approve",
+            100_001,
+            ("waiting_for_sign_off", "Approved (waiting for sign-off)"),
+        ),
+        ("decline", None, ("decided", "Declined")),
+        ("refer", None, ("decided", "Referred")),
     ],
 )
 def test_run(
-    client: TestClient, outcome: str, cents: int | None, status: str, label: str
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    outcome: str,
+    cents: int | None,
+    expected: tuple[str, str],
 ):
+    status, label = expected
+
     def replies():
         messages = scripted(outcome, cents)
         yield messages[0]
@@ -108,7 +119,13 @@ def test_run(
         yield from messages[1:]
 
     stub = StubModel(messages=replies())
-    assert main.run(CLAIM_ID, THREAD, stub) == label
+
+    def model_for_run(thread_id: str) -> StubModel:
+        assert thread_id == THREAD
+        return stub
+
+    monkeypatch.setattr(main, "model", model_for_run)
+    assert main.run(CLAIM_ID, THREAD) == label
     instructions = client.get("/api/agent/instructions").json()["text"]
     assert any(
         isinstance(msg, SystemMessage) and msg.text == instructions for msg in stub.seen
@@ -196,11 +213,11 @@ def test_model_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
     monkeypatch.setenv("OPENROUTER_API_KEY", "old-provider-key")
     with pytest.raises(ValueError, match="OPENCODE_API_KEY"):
-        main.model()
+        main.model(THREAD)
 
     monkeypatch.setenv("OPENCODE_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    default = main.model()
+    default = main.model(THREAD)
     assert default.model_name == "gpt-6-luna"
     assert default.reasoning_effort == "low"
     assert default.openai_api_base == "https://opencode.ai/inference/go/openai/v1"
@@ -209,9 +226,53 @@ def test_model_config(monkeypatch: pytest.MonkeyPatch) -> None:
     assert default.openai_api_key.get_secret_value() == "test-key"
 
     monkeypatch.setenv("MODEL_NAME", "gpt-5.6-luna")
-    override = main.model()
+    override = main.model(THREAD)
     assert override.model_name == "gpt-5.6-luna"
     assert override.reasoning_effort is None
+
+
+def test_go_session_headers_on_http_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENCODE_API_KEY", "test-key")
+    monkeypatch.delenv("MODEL_NAME", raising=False)
+    requests: list[httpx2.Request] = []
+
+    def respond(
+        _client: httpx2.Client, request: httpx2.Request, **_: Any
+    ) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(
+            200,
+            request=request,
+            json={
+                "id": "test",
+                "model": "gpt-6-luna",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "Ready."},
+                    }
+                ],
+            },
+        )
+
+    monkeypatch.setattr(httpx2.Client, "send", respond)
+    first_run = main.model("first-run")
+    first_run.invoke("First step.")
+    first_run.invoke("Second step.")
+    main.model("another-run").invoke("First step of another run.")
+
+    assert [request.headers["x-opencode-session"] for request in requests] == [
+        "first-run",
+        "first-run",
+        "another-run",
+    ]
+    assert {request.headers["user-agent"] for request in requests} == {
+        "UnderCover-Agent/0.1.0"
+    }
+    assert {str(request.url) for request in requests} == {
+        "https://opencode.ai/inference/go/openai/v1/chat/completions"
+    }
 
 
 def test_recommendation_amount_must_match_outcome() -> None:

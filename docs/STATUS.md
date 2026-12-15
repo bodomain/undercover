@@ -14,7 +14,7 @@ npm run dev
 
 Open the dashboard at <http://localhost:5173> or the API docs at <http://localhost:8000/docs>. The default database is `undercover.sqlite3` in the repository root. Set `UNDERCOVER_DB_PATH` in the process environment to use a different file.
 
-The agent uses the OpenCode Go subscription API. Set `OPENCODE_API_KEY` in the root `.env` file to a key with Go access. The default model is `gpt-6-luna` with low reasoning effort. Set `MODEL_NAME` to another Go model ID, such as `gpt-5.6-luna`. See the [OpenCode Go documentation](https://opencode.ai/docs/console/go).
+The agent uses the OpenCode Go subscription API. Set `OPENCODE_API_KEY` in the root `.env` file to a key with Go access. The default model is `gpt-6-luna` with low reasoning effort. Set `MODEL_NAME` to another Go model ID, such as `gpt-5.6-luna`. The agent sends the claim run’s thread ID as its OpenCode session ID. See the [OpenCode Go documentation](https://opencode.ai/docs/console/go#where-can-i-use-it).
 
 With the backend running, use either command in a second terminal.
 

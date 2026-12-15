@@ -54,8 +54,8 @@ def read_json(client: httpx.Client, path: str) -> Any:
     return client.get(path).raise_for_status().json()
 
 
-def model() -> ChatOpenAI:
-    """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
+def model(thread_id: str) -> ChatOpenAI:
+    """Create the OpenCode Go client for one claim run."""
     name = os.getenv("MODEL_NAME")
     api_key = os.getenv("OPENCODE_API_KEY")
     if not api_key:
@@ -66,6 +66,10 @@ def model() -> ChatOpenAI:
         model=name or DEFAULT_MODEL,
         base_url=OPENCODE_GO_BASE_URL,
         api_key=SecretStr(api_key),
+        default_headers={
+            "User-Agent": "UnderCover-Agent/0.1.0",
+            "x-opencode-session": thread_id,
+        },
         use_responses_api=False,
         reasoning_effort=None if name else "low",
     )
@@ -123,7 +127,7 @@ def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
     with backend() as client:
         client.post(f"{path}/start", json=entry).raise_for_status()
         try:
-            choice = recommend(client, claim_id, thread_id, llm or model())
+            choice = recommend(client, claim_id, thread_id, llm or model(thread_id))
             state = (
                 client.post(
                     f"{path}/decision", json={**entry, "decision": choice.as_decision()}
