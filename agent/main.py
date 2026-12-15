@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints, model_valid
 load_dotenv()
 
 DEFAULT_MODEL = "gpt-6-luna"
-OPENCODE_BASE_URL = "https://opencode.ai/inference/openai/v1"
+OPENCODE_GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
@@ -59,10 +59,12 @@ def model() -> ChatOpenAI:
     name = os.getenv("MODEL_NAME")
     api_key = os.getenv("OPENCODE_API_KEY")
     if not api_key:
-        raise ValueError("Set OPENCODE_API_KEY in .env to run the agent.")
+        raise ValueError(
+            "Set OPENCODE_API_KEY in .env to a key with OpenCode Go access."
+        )
     return ChatOpenAI(
         model=name or DEFAULT_MODEL,
-        base_url=OPENCODE_BASE_URL,
+        base_url=OPENCODE_GO_BASE_URL,
         api_key=SecretStr(api_key),
         use_responses_api=False,
         reasoning_effort=None if name else "low",

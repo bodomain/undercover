@@ -203,14 +203,14 @@ def test_model_config(monkeypatch: pytest.MonkeyPatch) -> None:
     default = main.model()
     assert default.model_name == "gpt-6-luna"
     assert default.reasoning_effort == "low"
-    assert default.openai_api_base == "https://opencode.ai/inference/openai/v1"
+    assert default.openai_api_base == "https://opencode.ai/inference/go/openai/v1"
     assert default.use_responses_api is False
     assert isinstance(default.openai_api_key, SecretStr)
     assert default.openai_api_key.get_secret_value() == "test-key"
 
-    monkeypatch.setenv("MODEL_NAME", "gpt-6-sol")
+    monkeypatch.setenv("MODEL_NAME", "gpt-5.6-luna")
     override = main.model()
-    assert override.model_name == "gpt-6-sol"
+    assert override.model_name == "gpt-5.6-luna"
     assert override.reasoning_effort is None
 
 
