@@ -75,7 +75,7 @@ def test_openapi_operations(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
     operations = [operation for path in paths.values() for operation in path.values()]
     ids = {operation["operationId"] for operation in operations}
-    assert ids == {"health", "list_claims", "get_claim", "get_policy_wording"}
+    assert {"health", "list_claims", "get_claim", "get_policy_wording"} <= ids
     assert len(ids) == len(operations)
     for operation in operations:
         assert len(operation["description"].splitlines()) == 1

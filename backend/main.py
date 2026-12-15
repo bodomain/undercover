@@ -8,6 +8,7 @@ from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 
+from backend import workflow
 from backend.store import ROOT, Store
 
 router = APIRouter(prefix="/api")
@@ -45,6 +46,44 @@ def get_claim(claim_id: str, store: ClaimsStore) -> dict[str, Any]:
 def get_policy_wording(store: ClaimsStore) -> dict[str, str]:
     """Read the policy wording."""
     return {"text": store.policy_wording()}
+
+
+@router.post("/claims/{claim_id}/start", operation_id="start_claim")
+def start_claim(
+    claim_id: str, entry: workflow.RunInput, store: ClaimsStore
+) -> dict[str, Any]:
+    """Start work on a waiting claim."""
+    return workflow.start(store, claim_id, entry)
+
+
+@router.post("/claims/{claim_id}/decision", operation_id="decide_claim")
+def decide_claim(
+    claim_id: str, entry: workflow.DecisionInput, store: ClaimsStore
+) -> dict[str, Any]:
+    """Record a decision for an active claim run."""
+    return workflow.decide(store, claim_id, entry)
+
+
+@router.post("/claims/{claim_id}/payment", operation_id="pay_claim")
+def pay_claim(
+    claim_id: str, entry: workflow.PaymentInput, store: ClaimsStore
+) -> dict[str, Any]:
+    """Record a simulated payment for an eligible approval."""
+    return workflow.pay(store, claim_id, entry)
+
+
+@router.get("/handlers", operation_id="list_handlers")
+def list_handlers(store: ClaimsStore) -> list[dict[str, str]]:
+    """List handlers who can sign off on payouts above the limit."""
+    return workflow.list_handlers(store)
+
+
+@router.post("/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
+def sign_off_claim(
+    claim_id: str, entry: workflow.SignOffInput, store: ClaimsStore
+) -> dict[str, Any]:
+    """Record handler sign-off and pay the approved amount."""
+    return workflow.sign_off(store, claim_id, entry)
 
 
 def create_app(db_path: Path, data_dir: Path = ROOT / "data") -> FastAPI:

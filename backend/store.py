@@ -22,6 +22,20 @@ CREATE TABLE IF NOT EXISTS handlers (
     name TEXT NOT NULL,
     can_approve_over_limit INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS claim_runs (
+    claim_id TEXT PRIMARY KEY REFERENCES claims (claim_id),
+    thread_id TEXT NOT NULL,
+    outcome TEXT,
+    explanation TEXT,
+    policy_section TEXT,
+    approved_amount_cents INTEGER,
+    signed_off_by TEXT REFERENCES handlers (handler_id)
+);
+CREATE TABLE IF NOT EXISTS payments (
+    claim_id TEXT PRIMARY KEY REFERENCES claims (claim_id),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    paid_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     approval_limit_cents INTEGER NOT NULL
@@ -35,10 +49,12 @@ class Store:
         self.data_dir = data_dir
 
     @contextmanager
-    def connect(self) -> Iterator[sqlite3.Connection]:
+    def connect(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
         with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys = ON")
+            if write:
+                conn.execute("BEGIN IMMEDIATE")
             yield conn
 
     def initialize(self) -> None:
@@ -109,12 +125,53 @@ class Store:
 
     def get_claim(self, claim_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
-            row = conn.execute(
-                "SELECT details, status FROM claims WHERE claim_id = ?", (claim_id,)
-            ).fetchone()
+            row = claim_row(conn, claim_id)
         if row is None:
             return None
-        return {**json.loads(row["details"]), "status": row["status"]}
+        return {**json.loads(row["details"]), **claim_state(row)}
 
     def policy_wording(self) -> str:
         return (self.data_dir / "policy_wording.md").read_text(encoding="utf-8")
+
+
+def claim_row(conn: sqlite3.Connection, claim_id: str) -> sqlite3.Row | None:
+    return conn.execute(
+        """
+        SELECT c.claim_id, c.status, c.details, r.thread_id, r.outcome,
+            r.explanation, r.policy_section, r.approved_amount_cents,
+            r.signed_off_by, h.name AS signer_name,
+            p.amount_cents AS paid_amount_cents, p.paid_at,
+            s.approval_limit_cents
+        FROM claims AS c
+        CROSS JOIN settings AS s
+        LEFT JOIN claim_runs AS r USING (claim_id)
+        LEFT JOIN handlers AS h ON h.handler_id = r.signed_off_by
+        LEFT JOIN payments AS p ON p.claim_id = c.claim_id
+        WHERE c.claim_id = ?
+        """,
+        (claim_id,),
+    ).fetchone()
+
+
+def claim_state(row: sqlite3.Row) -> dict[str, Any]:
+    decision = None
+    if row["outcome"] is not None:
+        decision = {
+            "outcome": row["outcome"],
+            "explanation": row["explanation"],
+            "policy_section": row["policy_section"],
+            "approved_amount_cents": row["approved_amount_cents"],
+        }
+    sign_off = None
+    if row["signed_off_by"] is not None:
+        sign_off = {"handler_id": row["signed_off_by"], "name": row["signer_name"]}
+    payment = None
+    if row["paid_at"] is not None:
+        payment = {"amount_cents": row["paid_amount_cents"], "paid_at": row["paid_at"]}
+    return {
+        "claim_id": row["claim_id"],
+        "status": row["status"],
+        "decision": decision,
+        "sign_off": sign_off,
+        "payment": payment,
+    }
