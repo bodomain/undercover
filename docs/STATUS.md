@@ -1,10 +1,7 @@
 # Status
 
-A hello-world skeleton with every check in place:
+The FastAPI backend seeds the 25-claim queue into SQLite. The queue, claim details and policy wording are available through the API. The agent and dashboard still use the health check.
 
-- `backend/`: one route, `GET /api/health`
-- `agent/`: the entry point `run(claim_id, thread_id)`, with one tool that calls the health route
-- `dashboard/`: one page that shows whether the backend is up
-- `e2e/`: one test of that page
+Run `uv sync` and `npm install` at the repository root, then `npm run dev`. The API is at http://localhost:8000/docs and the dashboard is at http://localhost:5173. Run `npm run check` to check the build.
 
-Nothing of UnderCover is built yet. Update this file as you build.
+The default database is `undercover.sqlite3` in the repository root. Set `UNDERCOVER_DB_PATH` in the process environment to use a different file.
