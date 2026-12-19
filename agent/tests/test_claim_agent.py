@@ -219,14 +219,16 @@ def test_command_line_works_one_claim(monkeypatch, capsys):
     )
 
 
-def test_model_name(monkeypatch):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.delenv("MODEL_NAME", raising=False)
-    default = harness.model()
-    assert default.model_name == "deepseek/deepseek-v4.1-flash"
-    assert default.reasoning_effort == "low"
-    assert default.request_timeout == 120
-    assert default.max_retries == 5
+def test_model_uses_openai_luna(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
-    assert harness.model().model_name == "openrouter/free"
-    assert harness.model().reasoning_effort is None
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://example.test/v1")
+
+    llm = harness.model()
+
+    assert llm.model_name == "gpt-6-luna"
+    assert llm.openai_api_base == "https://api.openai.com/v1"
+    assert llm.use_responses_api is True
+    assert llm.reasoning == {"effort": "low"}
+    assert llm.request_timeout == 120
+    assert llm.max_retries == 5

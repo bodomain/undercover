@@ -35,8 +35,6 @@ log = logging.getLogger(__name__)
 ClaimAgent = CompiledStateGraph[Any, ClaimContext, Any, Any]
 QueueAgent = CompiledStateGraph[Any, RunContext, Any, Any]
 
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
 CLAIM_MODEL_CALLS = 30
 QUEUE_MODEL_CALLS_PER_CLAIM = 6
 QUEUE_MODEL_CALLS_TO_PLAN = 12
@@ -47,13 +45,13 @@ STOPPED = "The run stopped before this claim was finished"
 
 
 def model() -> ChatOpenAI:
-    """Return the model named in MODEL_NAME, or DeepSeek V4.1 Flash by default."""
-    name = os.getenv("MODEL_NAME")
+    """Connect to GPT-6 Luna through the OpenAI Responses API."""
     return ChatOpenAI(
-        model=name or DEFAULT_MODEL,
-        base_url=OPENROUTER_BASE_URL,
-        api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=None if name else "low",
+        model="gpt-6-luna",
+        base_url="https://api.openai.com/v1",
+        api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
+        use_responses_api=True,
+        reasoning={"effort": "low"},
         timeout=120,
         max_retries=5,
     )
