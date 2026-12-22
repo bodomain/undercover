@@ -1,6 +1,6 @@
 # Status
 
-The claims pilot in `docs/PLAN.md` and the harness in `docs/PLAN_HARNESS.md` are built: all six phases of each are done.
+The claims pilot in `docs/PLAN.md`, the harness in `docs/PLAN_HARNESS.md` and the durable state in `docs/PLAN_DURABLE.md` are built: all six phases of each are done.
 
 ## Running it
 
@@ -44,13 +44,14 @@ These problems passed every check. Each phase was built, checked against its cri
 
 ## Last live run
 
-On September 30, 2026, after reseeding, `uv run -m agent --cap 5` with `deepseek/deepseek-v4.1-flash` and the instructions rewritten as goals worked the five longest-waiting claims in 2 minutes 9 seconds. The decisions were the same as on September 29:
-- CLM-1001 was approved and paid $420.00.
-- CLM-1008 was approved for $2,240.00 and CLM-1011 for $1,150.00, both waiting for sign-off.
-- CLM-1018 was referred and CLM-1010 declined.
+On December 22, 2026, after reseeding Supabase, `uv run -m agent --cap 5` on the default model (`gpt-6-luna`) worked five claims:
 
-No claim failed, and the other 20 stayed waiting. Each claim agent read 11 to 16 sections, 7 to 11 of them from the manual, where the step-by-step instructions had given 9 to 11 and 5 or 6.
+- CLM-1001 was approved and paid $420.00 by the claim graph's pay step.
+- CLM-1008 was approved for $2,240.00 and CLM-1011 for $1,150.00, both pausing the graph and waiting for sign-off. CLM-1008, signed off on the dashboard as Priya Raman, was decided and paid within three seconds, the payment recording her and the time.
+- CLM-1010 and CLM-1015 were declined.
 
-An earlier run that day took 43 seconds, because the queue agent handed all five claims over at once and they ran in parallel. That exposed a race in the cap check, which the one-at-a-time rule now closes. These decisions have not yet been scored against the handlers' decisions in `data/evals/`.
+A run killed partway through CLM-1018 carried on the next time it ran: CLM-1018 was decided on its original thread, with one attempt and one decision, the run the stop interrupted was finished by the next one, and five fresh claims were worked within the cap. During the run Supabase held six connections in all. The held claim's Langfuse session, named after the claim and its thread, holds traces from before and after the sign-off.
+
+An earlier run on September 30, 2026, with `deepseek/deepseek-v4.1-flash` and the instructions rewritten as goals, worked the five longest-waiting claims in 2 minutes 9 seconds with the same decisions.
 
 For the pilot, on September 27, 2026, `uv run -m agent` with `openai/gpt-6-luna` worked all 25 claims in 2 minutes 47 seconds: 17 approve, 5 decline and 3 refer.

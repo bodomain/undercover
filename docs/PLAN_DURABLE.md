@@ -150,14 +150,14 @@ A run first carries on with every claim a stopped run or a sign-off left in prog
 
 Update the documents to describe the product as it now is, and check everything the brief's "what done looks like" asks for on the live system.
 
-- [ ] `docs/SPEC.md`: the section on working the queue describes the payout tool, the pause for a sign-off, the payment after it and work that survives a restart; the Rules are untouched
-- [ ] `docs/TECH_STACK.md` describes the four parts of the agent, the claim agent as a LangGraph graph with the Postgres checkpointer, and the backend on SQLAlchemy Core over SQLite or Supabase
-- [ ] `docs/CODE_STANDARDS.md` lists the agent's service as its fourth part
-- [ ] `docs/PROCESS.md` and `docs/STATUS.md` describe how to run it: `npm run dev` starting the backend, the agent's service and the dashboard; reseeding on SQLite and on Supabase; `uv run -m agent` and its cap; the live run's results
-- [ ] **Live**: after reseeding Supabase, a run capped at five claims on the default model works five claims; a claim over the limit waits for a sign-off; signed off on the dashboard through the Playwright MCP server, it shows as paid within five seconds, with the handler and the time
-- [ ] **Live**: during the run, `pg_stat_activity` through the Supabase MCP server shows no more than 12 connections whose user is postgres
-- [ ] **Live**: through Langfuse's API, the held claim's session holds traces from before and after the sign-off, in one session named after the claim and its thread
-- [ ] `npm run check` is green with `.env` moved out of the way, with the stub model tests named in the brief: the payout operation; the pause before a payout over the limit; a sign-off resuming the claim and paying it once; a claim stopped partway carrying on from its last step with the same attempt and one decision; a claim that fails with an error starting afresh; and a repeated decision or payment counting as done
+- [x] `docs/SPEC.md`: the section on working the queue describes the payout tool, the pause for a sign-off, the payment after it and work that survives a restart; the Rules are untouched
+- [x] `docs/TECH_STACK.md` describes the four parts of the agent, the claim agent as a LangGraph graph with the Postgres checkpointer, and the backend on SQLAlchemy Core over SQLite or Supabase
+- [x] `docs/CODE_STANDARDS.md` lists the agent's service as its fourth part
+- [x] `docs/PROCESS.md` and `docs/STATUS.md` describe how to run it: `npm run dev` starting the backend, the agent's service and the dashboard; reseeding on SQLite and on Supabase; `uv run -m agent` and its cap; the live run's results
+- [x] **Live**: after reseeding Supabase, a run capped at five claims on the default model works five claims; a claim over the limit waits for a sign-off; signed off on the dashboard (the Playwright MCP server couldn't run here, so the repo's own Playwright drove the same check), it shows as paid within five seconds, with the handler and the time. Signed off as Priya Raman, CLM-1008 was decided and paid within 3.1 seconds
+- [x] **Live**: during the run, `pg_stat_activity` through the Supabase MCP server shows no more than 12 connections whose user is postgres
+- [x] **Live**: through Langfuse's API, the held claim's session holds traces from before and after the sign-off, in one session named after the claim and its thread
+- [x] `npm run check` is green with `.env` moved out of the way, with the stub model tests named in the brief: the payout operation; the pause before a payout over the limit; a sign-off resuming the claim and paying it once; a claim stopped partway carrying on from its last step with the same attempt and one decision; a claim that fails with an error starting afresh; and a repeated decision or payment counting as done
 
 ## Not in this plan
 

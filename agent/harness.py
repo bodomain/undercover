@@ -7,6 +7,7 @@ import os
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import Context
 from functools import partial
 from typing import Annotated, Any, TypedDict, cast
 
@@ -311,6 +312,22 @@ def claim_agent(
     return builder.compile(checkpointer=saver or checkpointer())
 
 
+def run_graph(
+    agent: ClaimAgent, input: Any, claim_id: str, config: RunnableConfig
+) -> Any:
+    """Invoke one claim's graph in a context of its own, so its work is traced as
+    one trace in the claim's Langfuse session: inside a queue agent's tool the
+    graph would otherwise nest under the queue agent's run, and Langfuse would
+    leave the session off its trace."""
+    return Context().run(
+        agent.invoke,
+        input,
+        config,
+        durability="sync",
+        context=ClaimContext(claim_id),
+    )
+
+
 def work_claim(claim_id: str, agent: ClaimAgent) -> str:
     """Work one claim, carrying on an interrupted one, and report how it ended."""
     claim = api.get_claim(claim_id)
@@ -320,11 +337,11 @@ def work_claim(claim_id: str, agent: ClaimAgent) -> str:
     api.start_claim(claim_id, thread_id)
     reason = NO_DECISION
     try:
-        agent.invoke(
+        run_graph(
+            agent,
             start_state(claim_id),
+            claim_id,
             thread_config(claim_id, thread_id),
-            durability="sync",
-            context=ClaimContext(claim_id),
         )
     except Exception as error:  # a claim that fails must not stop the run
         reason = describe(error)
@@ -339,16 +356,9 @@ def carry_on(claim: dict[str, Any], agent: ClaimAgent) -> str:
     reason = NO_DECISION
     try:
         if state.next == ("approval",):
-            agent.invoke(
-                Command(resume=claim["sign_off"]),
-                config,
-                durability="sync",
-                context=ClaimContext(claim_id),
-            )
+            run_graph(agent, Command(resume=claim["sign_off"]), claim_id, config)
         elif state.next:
-            agent.invoke(
-                None, config, durability="sync", context=ClaimContext(claim_id)
-            )
+            run_graph(agent, None, claim_id, config)
         else:
             reason = STOPPED
     except Exception as error:  # a claim that fails must not stop the run
