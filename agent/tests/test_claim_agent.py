@@ -111,6 +111,12 @@ def test_a_sign_off_picks_the_claim_back_up(client):
     assert claim["payment"]["signed_off_at"] == signed_off["sign_off"]["signed_off_at"]
 
 
+def test_a_claim_waiting_for_sign_off_is_left_to_its_handler(client):
+    work("CLM-1002", stub(*decide("approve", 1350.0)))
+    with pytest.raises(api.Refused, match="^409: Claim CLM-1002 is not waiting$"):
+        work("CLM-1002", stub())
+
+
 def test_a_claim_stopped_partway_is_carried_on(client):
     stopped = harness.claim_agent(
         stub(call("get_claim"), RuntimeError("The process died"))

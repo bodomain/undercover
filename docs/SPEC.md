@@ -21,11 +21,11 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 
 The agent works the queue in runs, organizing its own work:
 
-- One run works the whole queue. The agent chooses the order, then finishes with a short summary for the handlers. A run can be capped at a number of claims for a trial, with the rest left waiting, and the agent can also work one named claim.
+- One run works the whole queue. The agent chooses the order, then finishes with a short summary for the handlers. A run can be capped at a number of claims for a trial, with the rest left waiting, and the agent can also work one named claim. A run that is stopped is finished by the next run, which first carries on with any claim the stop left partway through.
 - The agent plans each run as a to-do list and keeps it up to date, with each item to do, in progress, done or left for a handler.
-- Each claim goes to a fresh helper that works that one claim from a clean start and reports back in a line: the decision and payout, or what went wrong. Every step on a claim is recorded on that claim.
-- For each claim the agent looks up the sections of the policy wording and the claims manual it needs, the way a handler would, rather than being handed whole documents.
-- Problems are put right automatically. One bad claim never stops the run or leaves a claim stuck in progress. A claim that fails before it is decided goes back in the queue to be tried again, and a claim that fails twice is left for a handler. No claim is ever decided or paid twice. Before it finishes, the agent checks that it hasn't missed a waiting claim within its cap.
+- Each claim is worked by a claim agent of its own, whose progress is saved after every step and reported back in a line: the decision and payout, or what went wrong. Every step on a claim is recorded on that claim. An approval is paid by the system: within the approval limit straight after the decision, and over it once a handler signs off on the dashboard, when the agent picks the claim back up and pays it.
+- For each claim the agent looks up the sections of the policy wording and the claims manual it needs, the way a handler would, rather than being handed whole documents, and works out an approval's payout with our payout rules.
+- Problems are put right automatically. One bad claim never stops the run. A claim that fails with an error goes back in the queue and starts afresh, and a claim that fails twice is left for a handler. No claim is ever decided or paid twice. Before it finishes, the agent checks that it hasn't missed a waiting claim within its cap.
 
 ## What the team needs to see
 

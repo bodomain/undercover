@@ -153,6 +153,10 @@ def start_run(cap: int) -> dict[str, Any]:
     return _call("POST", "/runs", json={"cap": cap})
 
 
+def get_latest_run() -> dict[str, Any] | None:
+    return _call("GET", "/runs/latest")
+
+
 def write_todos(run_id: str, todos: list[Todo]) -> dict[str, Any]:
     return _call("PUT", f"/runs/{run_id}/todos", json={"todos": todos})
 

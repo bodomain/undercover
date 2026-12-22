@@ -5,12 +5,13 @@ from functools import partial
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import __main__ as cli
 from agent import api, harness
-from agent.tests.stub_model import call, decide, stub
-from agent.tools import RunContext
+from agent.tests.stub_model import call, decide, record, stub
+from agent.tools import ClaimContext, RunContext
 
 
 def leave_waiting(database, *claim_ids):
@@ -261,15 +262,100 @@ def test_the_harness_reminds_twice_at_most(client, database):
     assert claims(client)["CLM-1001"]["status"] == "waiting"
 
 
-def test_a_claim_left_in_progress_is_put_back(client, database):
+def test_a_claim_left_in_progress_is_carried_on(client, database, caplog):
+    caplog.set_level(logging.INFO, logger="agent")
     leave_waiting(database, "CLM-1001")
     client.post("/api/claims/CLM-1001/start", json={"thread_id": "crashed"})
     harness.run_queue(None, stub(work("CLM-1001"), done()), stub(*decide("refer", 0)))
 
+    # The claim has nothing saved to carry on from, so it goes back to the
+    # queue and the run works it again from a clean start.
     steps = client.get("/api/claims/CLM-1001/steps").json()
     assert (steps[0]["kind"], steps[0]["content"]) == ("error", harness.STOPPED)
     claim = client.get("/api/claims/CLM-1001").json()
     assert (claim["status"], claim["attempts"]) == ("decided", 2)
+    assert caplog.messages[0] == (
+        "CLM-1001  failed: The run stopped before this claim was finished,"
+        " back in the queue"
+    )
+
+
+def test_a_stopped_run_is_finished_by_the_next_one(client, database):
+    # The first run stopped partway through CLM-1001, leaving it in progress.
+    leave_waiting(database, "CLM-1001", "CLM-1002")
+    stopped_run = client.post("/api/runs", json={"cap": 3}).json()["run_id"]
+    stopped = harness.claim_agent(stub(call("get_claim"), RuntimeError("The run died")))
+    api.start_claim("CLM-1001", "stopped-1")
+    config: RunnableConfig = {"configurable": {"thread_id": "stopped-1"}}
+    with pytest.raises(RuntimeError, match="The run died"):
+        stopped.invoke(
+            harness.start_state("CLM-1001"), config, context=ClaimContext("CLM-1001")
+        )
+    assert client.get("/api/claims/CLM-1001").json()["status"] == "in_progress"
+
+    summary = "Worked 1 claim: 1 referred."
+    queue_model = stub(
+        call("list_claims"),
+        todos(("CLM-1002", "to_do")),
+        work("CLM-1002"),
+        todos(("CLM-1002", "done")),
+        done(summary),
+    )
+    claim_model = stub(
+        # CLM-1001 is carried on from its last step: the model decides it.
+        record("approve", 420.0),
+        AIMessage("Decision: approve."),
+        *decide("refer", 0),
+    )
+    harness.run_queue(1, queue_model, claim_model)
+
+    claim = client.get("/api/claims/CLM-1001").json()
+    assert (claim["status"], claim["attempts"], claim["thread_id"]) == (
+        "decided",
+        1,
+        "stopped-1",
+    )
+    assert claim["payment"]["amount"] == 420.0
+    with closing(sqlite3.connect(database)) as db:
+        assert tuple(
+            db.execute(
+                "SELECT status, summary FROM runs WHERE run_id = ?",
+                (stopped_run,),
+            ).fetchone()
+        ) == ("finished", harness.TAKE_OVER)
+    assert latest(client)["summary"] == summary
+
+
+def test_a_sign_off_while_the_agent_was_away_is_paid_by_the_next_run(client, database):
+    leave_waiting(database, "CLM-1002", "CLM-1003")
+    harness.work_claim(
+        "CLM-1002", harness.claim_agent(stub(*decide("approve", 1350.0)))
+    )
+    assert client.get("/api/claims/CLM-1002").json()["status"] == (
+        "waiting_for_sign_off"
+    )
+
+    # A handler signs off while no agent is running.
+    client.post("/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"})
+    assert client.get("/api/claims/CLM-1002").json()["status"] == "in_progress"
+
+    summary = "Worked 1 claim: 1 referred."
+    queue_model = stub(
+        call("list_claims"),
+        todos(("CLM-1003", "to_do")),
+        work("CLM-1003"),
+        todos(("CLM-1003", "done")),
+        done(summary),
+    )
+    # The carried-on CLM-1002 needs no model call: its graph runs the pay step.
+    harness.run_queue(1, queue_model, stub(*decide("refer", 0)))
+
+    claim = client.get("/api/claims/CLM-1002").json()
+    assert claim["status"] == "decided"
+    assert claim["payment"]["amount"] == 1350.0
+    assert claim["payment"]["signed_off_by"] == "Dana Whitfield"
+    assert claim["attempts"] == 1
+    assert latest(client)["summary"] == summary
 
 
 def test_a_failure_of_the_queue_agent_finishes_the_run(client, database):

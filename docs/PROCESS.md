@@ -1,6 +1,6 @@
 # Process
 
-`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend and the dashboard.
+`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend, the agent's service and the dashboard, passing `.env` to each: the backend and the agent run on the Supabase database in `DATABASE_URL` when it's there, and on SQLite otherwise. The tests never see `.env`, so they run on SQLite and need no network.
 
 `npm run check` runs every check:
 

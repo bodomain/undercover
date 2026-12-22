@@ -139,12 +139,12 @@ A sign-off records who signed off and when, hands the claim back to the agent's 
 
 A run first carries on with every claim a stopped run or a sign-off left in progress, finishes a run a restart left running, and then works the queue as it does today.
 
-- [ ] Stub model test: a run stopped partway through a claim is finished by the next run, which resumes the claim on its saved thread with the attempts unchanged and one decision, and the stopped run is recorded as finished
-- [ ] Stub model test: a claim signed off while the agent was away is paid by the next run, once, with the sign-off recorded
-- [ ] Stub model test: a claim that failed with an error starts afresh on the next run, on a new thread and a new attempt
-- [ ] Stub model test: `uv run -m agent CLM-1001` resumes a claim in progress on its thread instead of refusing it, and still refuses a claim waiting for sign-off
-- [ ] **Live**: a run capped at five claims, killed after a claim's first steps, carries on with the same thread the next time it runs — the claim's `thread_id` and attempts are unchanged, with one decision — and the run finishes the queue within its cap
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] Stub model test: a run stopped partway through a claim is finished by the next run, which resumes the claim on its saved thread with the attempts unchanged and one decision, and the stopped run is recorded as finished
+- [x] Stub model test: a claim signed off while the agent was away is paid by the next run, once, with the sign-off recorded
+- [x] Stub model test: a claim that failed with an error starts afresh on the next run, on a new thread and a new attempt
+- [x] Stub model test: `uv run -m agent CLM-1001` resumes a claim in progress on its thread instead of refusing it, and still refuses a claim waiting for sign-off
+- [x] **Live**: a run capped at five claims, killed after a claim's first steps, carries on with the same thread the next time it runs — the claim's `thread_id` and attempts are unchanged, with one decision — and the run finishes the queue within its cap
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 6: The docs, and the checks on the live system
 

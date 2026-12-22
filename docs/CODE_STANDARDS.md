@@ -20,5 +20,5 @@
 
 ## The agent
 
-13. The agent has three parts, kept apart. `api.py` is the backend's API. `tools.py` holds every tool and the contexts the tools read. `harness.py` builds and runs the agents. Rules about claims and payments are enforced by the backend, whatever the agent does.
+13. The agent has four parts, kept apart. `api.py` is the backend's API. `tools.py` holds every tool and the contexts the tools read. `harness.py` builds and runs the agents. `service.py` serves the agent's entry point. Rules about claims and payments are enforced by the backend, whatever the agent does.
 14. Instructions give an agent its goal, what it has to work from and what done looks like. They don't script its steps: it plans those itself. Anything that must always happen, or happen in a fixed order, is done by the code.

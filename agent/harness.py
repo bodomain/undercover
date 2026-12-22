@@ -53,6 +53,9 @@ REMINDERS = 2
 NO_DECISION = "The agent finished without recording a decision"
 NO_SUMMARY = "The run finished without a summary."
 STOPPED = "The run stopped before this claim was finished"
+TAKE_OVER = (
+    "This run stopped before it finished. The next run carried on with its claims."
+)
 
 _SAVERS: dict[str, BaseCheckpointSaver] = {}
 
@@ -359,11 +362,25 @@ def waiting() -> list[str]:
     return [claim["claim_id"] for claim in claims if claim["status"] == "waiting"]
 
 
-def recover() -> None:
-    """Put back in the queue any claim left in progress by a run that stopped."""
-    for claim in api.list_claims():
-        if claim["status"] == "in_progress":
-            api.fail_claim(claim["claim_id"], STOPPED)
+def finish_stopped_run() -> None:
+    """Finish the last run if a restart stopped it before it could finish."""
+    run = api.get_latest_run()
+    if run and run["status"] == "running":
+        api.finish_run(run["run_id"], TAKE_OVER)
+
+
+def pick_up(llm: BaseChatModel) -> None:
+    """Carry on every claim a restart or a sign-off left in progress."""
+    stopped = [
+        claim["claim_id"]
+        for claim in api.list_claims()
+        if claim["status"] == "in_progress"
+    ]
+    if not stopped:
+        return
+    agent = claim_agent(llm)
+    for claim_id in stopped:
+        carry_on(api.get_claim(claim_id), agent)
 
 
 def missed(run: RunContext) -> list[str]:
@@ -413,8 +430,11 @@ def work_queue(run: RunContext, agent: QueueAgent) -> str:
 
 
 def run_queue(cap: int | None, llm: BaseChatModel, claim_llm: BaseChatModel) -> None:
-    """Work the queue with a queue agent, up to cap claims or every waiting claim."""
-    recover()
+    """Work the queue with a queue agent, up to cap claims or every waiting
+    claim, first carrying on with any claim a restart or a sign-off left
+    in progress."""
+    finish_stopped_run()
+    pick_up(claim_llm)
     count = len(waiting())
     if count == 0:
         log.info("No claims are waiting")
