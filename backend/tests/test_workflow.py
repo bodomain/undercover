@@ -93,7 +93,9 @@ def test_approve_and_pay_within_the_limit(client):
     assert response.json()["amount"] == 420.0
     assert response.json()["signed_off_by"] is None
     assert client.get("/api/claims/CLM-1001").json()["payment"]["amount"] == 420.0
-    assert pay(client, "CLM-1001", 420.0).status_code == 409
+    repeated = pay(client, "CLM-1001", 420.0)
+    assert repeated.status_code == 200
+    assert repeated.json()["amount"] == 420.0
 
 
 def test_queue_shows_the_decision(client):
@@ -144,8 +146,19 @@ def test_sign_off(client):
     assert claim["status"] == "decided"
     assert claim["payment"]["amount"] == 1350.0
     assert claim["payment"]["signed_off_by"] == "Dana Whitfield"
-    assert pay(client, "CLM-1002", 1350.0).status_code == 409
+    assert pay(client, "CLM-1002", 1350.0).json()["amount"] == 1350.0
     assert sign_off(client, "CLM-1002", "HND-01").status_code == 409
+
+
+def test_a_repeated_decision_counts_as_done(client):
+    start(client, "CLM-1001")
+    first = decide(client, "CLM-1001", "approve", 420.0)
+    repeated = decide(client, "CLM-1001", "approve", 420.0)
+    assert repeated.status_code == 200
+    assert repeated.json() == first.json()
+    changed = decide(client, "CLM-1001", "decline", 0)
+    assert changed.status_code == 409
+    assert changed.json()["detail"] == "A decision is already recorded on CLM-1001"
 
 
 def test_sign_off_needs_a_claim_waiting_for_it(client):

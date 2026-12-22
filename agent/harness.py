@@ -1,14 +1,15 @@
-"""The harness: a queue agent works the run, and a claim agent works each claim."""
+"""The harness: a queue agent works the run, and a claim agent, a LangGraph graph,
+works each claim and saves its progress after every step."""
 
 import json
 import logging
 import os
 import uuid
-from collections.abc import Callable
 from functools import partial
-from typing import Any, cast
+from typing import Annotated, Any, TypedDict, cast
 
-from langchain.agents import AgentState, create_agent
+import psycopg
+from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
     InputAgentState,
@@ -16,16 +17,23 @@ from langchain.agents.middleware import (
     ToolCallRequest,
     ToolErrorMiddleware,
 )
+from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain.tools import ToolException
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from langfuse.langchain import CallbackHandler
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.runtime import Runtime
-from langgraph.types import Command
+from langgraph.prebuilt import ToolNode
+from langgraph.runtime import get_runtime
+from langgraph.types import Command, interrupt
+from psycopg.rows import DictRow, RowFactory, TupleRow, dict_row
 from pydantic import SecretStr
 
 from agent import api
@@ -43,6 +51,19 @@ REMINDERS = 2
 NO_DECISION = "The agent finished without recording a decision"
 NO_SUMMARY = "The run finished without a summary."
 STOPPED = "The run stopped before this claim was finished"
+
+_SAVERS: dict[str, BaseCheckpointSaver] = {}
+
+
+class ClaimState(TypedDict):
+    """What the claim graph keeps for one claim, saved after every step."""
+
+    messages: Annotated[list, add_messages]
+    claim_id: str
+    payout: float
+    reason: str
+    model_calls: int
+    way: str | None
 
 
 def model() -> ChatOpenAI:
@@ -67,41 +88,62 @@ def refusal(error: Exception, request: ToolCallRequest) -> str | None:
     return None
 
 
-class RecordSteps(AgentMiddleware[AgentState, ClaimContext]):
-    """Record each step of a claim agent's work on its claim, for the dashboard,
-    including any step a tool gives as its artifact, such as a section it read."""
+def refused(error: Exception) -> str:
+    """Show the model why a tool was refused; let any other error stop the graph."""
+    if isinstance(error, api.Refused):
+        return f"Refused with status {error}"
+    if isinstance(error, ToolException):
+        return str(error)
+    raise error
 
-    def after_model(
-        self, state: AgentState, runtime: Runtime[ClaimContext]
-    ) -> dict[str, Any] | None:
-        claim_id = runtime.context.claim_id
-        message = state["messages"][-1]
-        if message.text:
-            api.record_step(claim_id, "message", message.text)
-        if isinstance(message, AIMessage):
-            for call in message.tool_calls:
-                args = ", ".join(
-                    f"{k}={json.dumps(v)}" for k, v in call["args"].items()
-                )
-                api.record_step(claim_id, "tool_call", f"{call['name']}({args})")
 
-    def wrap_tool_call(
-        self,
-        request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], ToolMessage | Command],
-    ) -> ToolMessage | Command:
-        result = handler(request)
-        if isinstance(result, ToolMessage):
-            claim_id = cast(ClaimContext, request.runtime.context).claim_id
-            api.record_step(claim_id, "tool_result", f"{result.name}: {result.text}")
-            if result.artifact:
-                api.record_step(claim_id, *result.artifact)
-        return result
+TOOL_NODE = ToolNode(CLAIM_TOOLS, handle_tool_errors=refused)
+
+
+def postgres_connection() -> psycopg.Connection[DictRow]:
+    """Open the checkpointer's connection with the three settings LangGraph asks
+    for. psycopg's stubs miss the row_factory overload, so the casts are ours."""
+    return cast(
+        "psycopg.Connection[DictRow]",
+        psycopg.connect(
+            os.environ["DATABASE_URL"],
+            autocommit=True,
+            prepare_threshold=0,
+            row_factory=cast("RowFactory[TupleRow]", dict_row),
+            options="-c search_path=undercover",
+        ),
+    )
+
+
+def checkpointer() -> BaseCheckpointSaver:
+    """The claim graph's checkpointer: Postgres when DATABASE_URL is in the
+    environment, in memory otherwise, as in the tests."""
+    url = os.getenv("DATABASE_URL") or "memory"
+    if url not in _SAVERS:
+        if url == "memory":
+            saver: BaseCheckpointSaver = InMemorySaver()
+        else:
+            saver = PostgresSaver(postgres_connection())
+            saver.setup()
+        _SAVERS[url] = saver
+    return _SAVERS[url]
 
 
 def ask(text: str) -> InputAgentState:
     """Give an agent one message from the user."""
     return {"messages": [HumanMessage(text)]}
+
+
+def start_state(claim_id: str) -> ClaimState:
+    """The state a claim's graph starts from, with every key set."""
+    return {
+        "messages": [HumanMessage(f"Claim {claim_id}")],
+        "claim_id": claim_id,
+        "payout": 0.0,
+        "reason": "",
+        "model_calls": 0,
+        "way": None,
+    }
 
 
 def trace(claim_id: str, thread_id: str) -> RunnableConfig:
@@ -113,6 +155,12 @@ def trace(claim_id: str, thread_id: str) -> RunnableConfig:
         "callbacks": [CallbackHandler()],
         "metadata": {"langfuse_session_id": f"{claim_id} {thread_id}"},
     }
+
+
+def thread_config(claim_id: str, thread_id: str) -> RunnableConfig:
+    """The config a claim's graph runs under: its thread, traced to one session."""
+    config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
+    return config | trace(claim_id, thread_id)
 
 
 def describe(error: Exception) -> str:
@@ -136,42 +184,154 @@ def report(claim: dict[str, Any], reason: str) -> str:
     return line
 
 
-def claim_agent(llm: BaseChatModel) -> ClaimAgent:
-    """Build the claim agent, which works one claim from a clean start each time."""
-    middleware: list[AgentMiddleware[Any, Any]] = [
-        ModelCallLimitMiddleware(run_limit=CLAIM_MODEL_CALLS, exit_behavior="error"),
-        RecordSteps(),
-        ToolErrorMiddleware(refusal),
-    ]
-    return create_agent(
-        llm,
-        tools=CLAIM_TOOLS,
-        system_prompt=api.get_instructions()["claim"],
-        middleware=middleware,
-        context_schema=ClaimContext,
-        checkpointer=False,
-    )
-
-
-def work_claim(claim_id: str, agent: ClaimAgent) -> str:
-    """Work one claim from a clean start, as a new attempt, and report how it ended."""
-    thread_id = str(uuid.uuid4())
-    api.start_claim(claim_id, thread_id)
-    reason = NO_DECISION
-    try:
-        agent.invoke(
-            ask(f"Claim {claim_id}"),
-            trace(claim_id, thread_id),
-            context=ClaimContext(claim_id),
-        )
-    except Exception as error:  # a claim that fails must not stop the run
-        reason = describe(error)
+def finish(claim_id: str, reason: str) -> str:
+    """Fail a claim still in progress, and say in one line how it ended."""
     claim = api.get_claim(claim_id)
     if claim["status"] == "in_progress":
         claim = api.fail_claim(claim_id, reason)
     line = report(claim, reason)
     log.info(line)
     return line
+
+
+def call_model(llm: BaseChatModel, system: SystemMessage):
+    """Make the graph's model node: call the model with the claim's conversation."""
+    model_with_tools = llm.bind_tools(CLAIM_TOOLS)
+
+    def agent(state: ClaimState, config: RunnableConfig) -> dict[str, Any]:
+        """Call the model, recording its reply and at most the limit of calls."""
+        calls = state["model_calls"] + 1
+        if calls > CLAIM_MODEL_CALLS:
+            raise ModelCallLimitExceededError(calls, calls, None, CLAIM_MODEL_CALLS)
+        reply = model_with_tools.invoke([system, *state["messages"]], config=config)
+        if reply.text:
+            api.record_step(state["claim_id"], "message", reply.text)
+        for tool_call in reply.tool_calls:
+            args = ", ".join(
+                f"{key}={json.dumps(value)}" for key, value in tool_call["args"].items()
+            )
+            api.record_step(
+                state["claim_id"], "tool_call", f"{tool_call['name']}({args})"
+            )
+        return {"messages": [reply], "model_calls": calls}
+
+    return agent
+
+
+def run_tools(state: ClaimState, config: RunnableConfig) -> dict[str, Any]:
+    """Run the tools the model asked for, recording what each returned."""
+    result = TOOL_NODE.invoke(state, config, runtime=get_runtime(ClaimContext))
+    for message in result["messages"]:
+        api.record_step(
+            state["claim_id"], "tool_result", f"{message.name}: {message.text}"
+        )
+        if message.artifact:
+            api.record_step(state["claim_id"], *message.artifact)
+    return result
+
+
+def route(state: ClaimState) -> dict[str, Any]:
+    """Read the claim's record back, ready to pay an approval."""
+    claim = api.get_claim(state["claim_id"])
+    decision = claim["decision"]
+    way = None
+    if decision and decision["decision"] == "approve" and claim["payment"] is None:
+        way = "approval" if claim["status"] == "waiting_for_sign_off" else "pay"
+    payout = decision["payout"] if decision else 0.0
+    reason = decision["reason"] if decision else ""
+    return {"payout": payout, "reason": reason, "way": way}
+
+
+def approval(state: ClaimState) -> dict[str, Any]:
+    """Wait for a handler to sign off a payout over the limit."""
+    interrupt(
+        {
+            "claim_id": state["claim_id"],
+            "payout": state["payout"],
+            "reason": state["reason"],
+        }
+    )
+    return {}
+
+
+def pay(state: ClaimState) -> dict[str, Any]:
+    """Pay the claim, unless it has been paid already."""
+    api.pay_claim(state["claim_id"], state["payout"])
+    return {}
+
+
+def after_agent(state: ClaimState) -> str:
+    """Run the tools the model asked for, or move on to the claim's record."""
+    return "tools" if state["messages"][-1].tool_calls else "route"
+
+
+def after_route(state: ClaimState) -> Any:
+    """Follow the way the claim's record points: approval, payment or done."""
+    return state["way"] or END
+
+
+def claim_agent(llm: BaseChatModel) -> ClaimAgent:
+    """Build the claim agent: a graph that saves its progress after every step,
+    pays an approval as its last step, and waits when the backend holds a payout."""
+    agent = call_model(llm, SystemMessage(api.get_instructions()["claim"]))
+    builder = StateGraph(ClaimState, context_schema=ClaimContext)
+    builder.add_node("agent", agent)
+    builder.add_node("tools", run_tools)
+    builder.add_node("route", route)
+    builder.add_node("approval", approval)
+    builder.add_node("pay", pay)
+    builder.add_edge(START, "agent")
+    builder.add_conditional_edges("agent", after_agent, ["tools", "route"])
+    builder.add_edge("tools", "agent")
+    builder.add_conditional_edges("route", after_route, ["approval", "pay", END])
+    builder.add_edge("approval", "pay")
+    builder.add_edge("pay", END)
+    return builder.compile(checkpointer=checkpointer())
+
+
+def work_claim(claim_id: str, agent: ClaimAgent) -> str:
+    """Work one claim, carrying on an interrupted one, and report how it ended."""
+    claim = api.get_claim(claim_id)
+    if claim["status"] == "in_progress":
+        return carry_on(claim, agent)
+    thread_id = str(uuid.uuid4())
+    api.start_claim(claim_id, thread_id)
+    reason = NO_DECISION
+    try:
+        agent.invoke(
+            start_state(claim_id),
+            thread_config(claim_id, thread_id),
+            durability="sync",
+            context=ClaimContext(claim_id),
+        )
+    except Exception as error:  # a claim that fails must not stop the run
+        reason = describe(error)
+    return finish(claim_id, reason)
+
+
+def carry_on(claim: dict[str, Any], agent: ClaimAgent) -> str:
+    """Carry on a claim in progress from where it stopped, without a new attempt."""
+    claim_id, thread_id = claim["claim_id"], claim["thread_id"]
+    config = thread_config(claim_id, thread_id)
+    state = agent.get_state(config)
+    reason = NO_DECISION
+    try:
+        if state.next == ("approval",):
+            agent.invoke(
+                Command(resume=None),
+                config,
+                durability="sync",
+                context=ClaimContext(claim_id),
+            )
+        elif state.next:
+            agent.invoke(
+                None, config, durability="sync", context=ClaimContext(claim_id)
+            )
+        else:
+            reason = STOPPED
+    except Exception as error:  # a claim that fails must not stop the run
+        reason = describe(error)
+    return finish(claim_id, reason)
 
 
 def waiting() -> list[str]:

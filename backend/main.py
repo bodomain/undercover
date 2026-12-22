@@ -355,9 +355,14 @@ def list_steps(claim_id: str, db: Database) -> list[Step]:
 @app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
 def record_decision(claim_id: str, request: DecisionRequest, db: Database) -> Claim:
     """Record the decision on a claim; an approval over the limit waits for sign-off."""
-    if find_claim(db, claim_id)["status"] != "in_progress":
-        raise HTTPException(409, f"Claim {claim_id} is not in progress")
+    claim = find_claim(db, claim_id)
     payout = round(request.payout, 2)
+    if claim["decision"] is not None:
+        if claim["decision"] == request.decision and claim["payout"] == payout:
+            return to_claim(claim)  # a repeat of the recorded decision is done
+        raise HTTPException(409, f"A decision is already recorded on {claim_id}")
+    if claim["status"] != "in_progress":
+        raise HTTPException(409, f"Claim {claim_id} is not in progress")
     held = request.decision == "approve" and payout > approval_limit(db)
     db.execute(
         insert(decisions).values(
@@ -383,8 +388,6 @@ def pay_claim(claim_id: str, request: PaymentRequest, db: Database) -> Payment:
     claim = find_claim(db, claim_id)
     if claim["decision"] != "approve":
         raise HTTPException(409, f"Claim {claim_id} has not been approved")
-    if claim["paid_at"] is not None:
-        raise HTTPException(409, f"Claim {claim_id} has already been paid")
     if claim["status"] == "waiting_for_sign_off":
         raise HTTPException(
             403,
@@ -393,6 +396,12 @@ def pay_claim(claim_id: str, request: PaymentRequest, db: Database) -> Payment:
     if round(request.amount, 2) != claim["payout"]:
         raise HTTPException(
             422, f"The amount must be the approved payout of {dollars(claim['payout'])}"
+        )
+    if claim["paid_at"] is not None:
+        return Payment(  # a repeat of the recorded payment is done
+            amount=claim["amount"],
+            paid_at=claim["paid_at"],
+            signed_off_by=claim["signed_off_by"],
         )
     return pay(db, claim_id, claim["payout"], None)
 

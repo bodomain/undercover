@@ -1,5 +1,6 @@
 """The agents' tools. The claim agent's tools, list_claims and write_todos call the
 backend operations they are named after, and work_claim hands a claim to a claim agent.
+The system pays an approved claim, so the claim agent has no payment tool.
 """
 
 import json
@@ -90,12 +91,6 @@ def record_decision(
 
 
 @tool
-def pay_claim(amount: float, runtime: ToolRuntime[ClaimContext]) -> str:
-    """Pay your approved claim its payout, unless it needs a handler's sign-off."""
-    return json.dumps(api.pay_claim(runtime.context.claim_id, amount))
-
-
-@tool
 def list_claims() -> str:
     """List every claim in the queue, in id order, with its status and decision."""
     return json.dumps(api.list_claims())
@@ -129,6 +124,5 @@ CLAIM_TOOLS = [
     read_section,
     record_decision,
     calculate_payout,
-    pay_claim,
 ]
 QUEUE_TOOLS = [list_claims, write_todos, work_claim]

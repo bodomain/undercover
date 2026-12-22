@@ -9,7 +9,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import __main__ as cli
 from agent import api, harness
-from agent.tests.stub_model import call, decide, pay, stub
+from agent.tests.stub_model import call, decide, stub
 from agent.tools import RunContext
 
 
@@ -71,7 +71,7 @@ def test_a_whole_run(client, database, caplog):
         done(summary),
     )
     claim_model = stub(
-        *decide("approve", 420.0, pay(420.0)),
+        *decide("approve", 420.0),
         *decide("refer", 0),
         *decide("decline", 0),
     )

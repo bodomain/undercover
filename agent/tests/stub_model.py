@@ -48,10 +48,6 @@ def record(decision, payout):
     )
 
 
-def pay(amount, text=""):
-    return call("pay_claim", text=text, amount=amount)
-
-
 def decide(decision, payout, *extra):
     """The replies of a claim agent that reads its claim and decides it."""
     return [

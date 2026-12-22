@@ -17,7 +17,6 @@ def test_claim_tools_are_named_after_backend_operations(client):
         "read_section",
         "record_decision",
         "calculate_payout",
-        "pay_claim",
     ]
     assert set(names) <= operations(client)
 

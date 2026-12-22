@@ -2,11 +2,13 @@ import itertools
 import logging
 
 import pytest
-from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.runnables import RunnableConfig
 
 from agent import __main__ as cli
 from agent import api, harness
-from agent.tests.stub_model import StubModel, call, decide, pay, record, stub
+from agent.tests.stub_model import StubModel, call, decide, record, stub
+from agent.tools import ClaimContext
 
 
 def work(claim_id, model):
@@ -24,7 +26,6 @@ def test_approves_and_pays_within_the_limit(client, caplog):
         call("get_policy", policy_id="POL-2001"),
         call("get_claim_history", customer_id="CUS-3001"),
         record("approve", 420.0),
-        pay(420.0, "Paying now."),
         AIMessage(content="Decision: approve."),
     )
     assert work("CLM-1001", model) == "CLM-1001  approve  $420.00"
@@ -41,14 +42,9 @@ def test_approves_and_pays_within_the_limit(client, caplog):
     assert [s["kind"] for s in steps] == [
         *(["tool_call", "tool_result"] * 4),
         "message",
-        "tool_call",
-        "tool_result",
-        "message",
     ]
     assert steps[0]["content"] == "get_claim()"
     assert steps[1]["content"].startswith('get_claim: {"claim_id": "CLM-1001"')
-    assert steps[8]["content"] == "Paying now."
-    assert steps[9]["content"] == "pay_claim(amount=420.0)"
     assert steps[-1]["content"] == "Decision: approve."
     assert {s["thread_id"] for s in steps} == {claim["thread_id"]}
 
@@ -62,23 +58,75 @@ def test_uses_the_claim_instructions_from_the_backend(client):
     assert first.content == "Claim CLM-1003"
 
 
-def test_payment_over_the_limit_is_refused(client):
-    model = stub(*decide("approve", 1350.0, pay(1350.0)))
-    report = work("CLM-1002", model)
-    assert report == "CLM-1002  approve  $1,350.00, waiting for sign-off"
-
-    refusal = model.prompts[-1][-1]
-    assert isinstance(refusal, ToolMessage)
-    assert refusal.status == "error"
-    assert refusal.text == (
-        "Refused with status 403: A payout over $1,000.00 needs a handler's sign-off"
+def test_an_approval_over_the_limit_pauses_for_a_sign_off(client):
+    agent = harness.claim_agent(stub(*decide("approve", 1350.0)))
+    assert harness.work_claim("CLM-1002", agent) == (
+        "CLM-1002  approve  $1,350.00, waiting for sign-off"
     )
-    assert client.get("/api/claims/CLM-1002").json()["payment"] is None
+
+    claim = client.get("/api/claims/CLM-1002").json()
+    assert claim["status"] == "waiting_for_sign_off"
+    assert claim["payment"] is None
+    config: RunnableConfig = {"configurable": {"thread_id": claim["thread_id"]}}
+    state = agent.get_state(config)
+    assert state.next == ("approval",)
+    assert state.interrupts[0].value == {
+        "claim_id": "CLM-1002",
+        "payout": 1350.0,
+        "reason": "The delay was covered.",
+    }
 
 
-def test_an_approval_left_unpaid_says_so():
+def test_a_failed_payment_leaves_the_approval_unpaid(client, monkeypatch):
+    def refused(*args):
+        raise api.Refused("503: The payment service is unavailable")
+
+    monkeypatch.setattr(api, "pay_claim", refused)
     report = work("CLM-1001", stub(*decide("approve", 420.0)))
     assert report == "CLM-1001  approve  $420.00, not paid"
+
+
+def test_a_claim_stopped_partway_is_carried_on(client):
+    stopped = harness.claim_agent(
+        stub(call("get_claim"), RuntimeError("The process died"))
+    )
+    api.start_claim("CLM-1001", "stopped-1")
+    config: RunnableConfig = {"configurable": {"thread_id": "stopped-1"}}
+    with pytest.raises(RuntimeError, match="The process died"):
+        stopped.invoke(
+            harness.start_state("CLM-1001"), config, context=ClaimContext("CLM-1001")
+        )
+    assert client.get("/api/claims/CLM-1001").json()["status"] == "in_progress"
+
+    report = harness.work_claim(
+        "CLM-1001", harness.claim_agent(stub(*decide("approve", 420.0)))
+    )
+    assert report == "CLM-1001  approve  $420.00"
+
+    claim = client.get("/api/claims/CLM-1001").json()
+    assert (claim["status"], claim["attempts"], claim["thread_id"]) == (
+        "decided",
+        1,
+        "stopped-1",
+    )
+    assert claim["decision"]["payout"] == 420.0
+    assert claim["payment"]["amount"] == 420.0
+
+
+def test_a_failed_claim_starts_afresh_on_its_next_attempt(client):
+    report = work(
+        "CLM-1001", stub(call("get_claim"), RuntimeError("The model is down"))
+    )
+    assert (
+        report == "CLM-1001  failed: RuntimeError: The model is down, back in the queue"
+    )
+    failed = client.get("/api/claims/CLM-1001").json()
+    assert (failed["status"], failed["attempts"]) == ("waiting", 1)
+
+    assert work("CLM-1001", stub(*decide("decline", 0))) == "CLM-1001  decline  $0.00"
+    claim = client.get("/api/claims/CLM-1001").json()
+    assert (claim["status"], claim["attempts"]) == ("decided", 2)
+    assert claim["thread_id"] != failed["thread_id"]
 
 
 @pytest.mark.parametrize("decision", ["decline", "refer"])
@@ -170,7 +218,6 @@ def test_the_payout_tool_works_out_the_payout(client):
             paid_by_others=0.0,
         ),
         record("approve", 400.0),
-        pay(400.0),
         AIMessage(content="Decision: approve."),
     )
     assert work("CLM-1001", model) == "CLM-1001  approve  $400.00"

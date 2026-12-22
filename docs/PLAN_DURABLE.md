@@ -109,17 +109,17 @@ Move the backend's database to SQLAlchemy Core, so the same queries run on SQLit
 
 Rebuild the claim agent as the hand-written graph in the design, paying as a step of the graph, pausing at `interrupt()` when the backend holds a payout, saving its progress with the synchronous Postgres checkpointer, and making the backend treat a repeated decision or payment as done. The instructions change to match: the system pays an approval; the agent no longer has `pay_claim`.
 
-- [ ] A pytest test checks the claim agent's tools are exactly `get_claim`, `get_policy`, `get_claim_history`, `search_documents`, `read_section`, `record_decision` and `calculate_payout`
-- [ ] Stub model test, an approval within the limit: the graph pays straight after the decision. The claim is `decided`, paid exactly its payout, with every step recorded in order — messages, tool calls, tool results and readings — as the middleware recorded them
-- [ ] Stub model test, an approval over the limit: the graph pauses at the approval node, `invoke` returns the interrupt's value, and the claim is `waiting_for_sign_off` with no payment
-- [ ] Stub model test, a refusal: a backend refusal reaches the model as a tool message and the graph carries on
-- [ ] Stub model test, the limit: the 31st model call raises, the claim fails and goes back to the queue
-- [ ] Backend tests, nothing happens twice: a second `record_decision` with the same decision and payout returns the claim as done; a different decision on a decided claim returns 409; a second `pay_claim` returns the recorded payment instead of 409
-- [ ] Stub model test, a claim stopped partway: the stub fails after the claim's first steps; the claim stays in progress with its steps; working it again resumes the same thread, with the attempts unchanged, and the claim ends decided with one decision
-- [ ] Stub model test, a claim that fails with an error: it goes back to the queue through `fail_claim`, and its next start is a new attempt on a new thread, from a clean start
-- [ ] `uv run -m agent CLM-1005` works a claim end to end against the Supabase-backed backend, and through the Supabase MCP server the `undercover` schema holds the checkpointer's tables, with the claim's steps saved as checkpoints on its thread
-- [ ] **Live**: after reseeding Supabase, a run capped at five claims works five claims, printing a report line each
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] A pytest test checks the claim agent's tools are exactly `get_claim`, `get_policy`, `get_claim_history`, `search_documents`, `read_section`, `record_decision` and `calculate_payout`
+- [x] Stub model test, an approval within the limit: the graph pays straight after the decision. The claim is `decided`, paid exactly its payout, with every step recorded in order — messages, tool calls, tool results and readings — as the middleware recorded them
+- [x] Stub model test, an approval over the limit: the graph pauses at the approval node, `invoke` returns the interrupt's value, and the claim is `waiting_for_sign_off` with no payment
+- [x] Stub model test, a refusal: a backend refusal reaches the model as a tool message and the graph carries on
+- [x] Stub model test, the limit: the 31st model call raises, the claim fails and goes back to the queue
+- [x] Backend tests, nothing happens twice: a second `record_decision` with the same decision and payout returns the claim as done; a different decision on a decided claim returns 409; a second `pay_claim` returns the recorded payment instead of 409
+- [x] Stub model test, a claim stopped partway: the stub fails after the claim's first steps; the claim stays in progress with its steps; working it again resumes the same thread, with the attempts unchanged, and the claim ends decided with one decision
+- [x] Stub model test, a claim that fails with an error: it goes back to the queue through `fail_claim`, and its next start is a new attempt on a new thread, from a clean start
+- [x] `uv run -m agent CLM-1005` works a claim end to end against the Supabase-backed backend, and through the Supabase MCP server the `undercover` schema holds the checkpointer's tables, with the claim's steps saved as checkpoints on its thread
+- [x] **Live**: after reseeding Supabase, a run capped at five claims works five claims, printing a report line each
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 4: A sign-off picks the claim back up
 
