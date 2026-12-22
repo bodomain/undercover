@@ -1,6 +1,8 @@
 """The agent's service, on port 8002: a sign-off reaches it here, and the claim
 it names is picked back up. Start it with npm run dev, beside the backend and the
-dashboard; uv run -m agent still starts runs from the command line.
+dashboard, which passes .env with DATABASE_URL: the claim's saved progress lives
+on Supabase, so the service needs it. uv run -m agent still starts runs from the
+command line.
 """
 
 from fastapi import FastAPI
