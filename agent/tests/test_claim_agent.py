@@ -153,6 +153,62 @@ def test_finishing_without_a_decision_is_a_failure(client):
     )
 
 
+def test_the_payout_tool_works_out_the_payout(client):
+    model = stub(
+        call("get_claim"),
+        call(
+            "calculate_payout",
+            policy_id="POL-2001",
+            benefit="trip_delay",
+            lines=[
+                {
+                    "description": "Hotel by the airport",
+                    "amount": 400.0,
+                    "kind": "expense",
+                }
+            ],
+            paid_by_others=0.0,
+        ),
+        record("approve", 400.0),
+        pay(400.0),
+        AIMessage(content="Decision: approve."),
+    )
+    assert work("CLM-1001", model) == "CLM-1001  approve  $400.00"
+
+    steps = [(s["kind"], s["content"]) for s in steps_of(client, "CLM-1001")]
+    tool_call = next(
+        content
+        for kind, content in steps
+        if kind == "tool_call" and content.startswith("calculate_payout")
+    )
+    assert tool_call.startswith('calculate_payout(policy_id="POL-2001"')
+    result = next(
+        content
+        for kind, content in steps
+        if kind == "tool_result" and content.startswith("calculate_payout:")
+    )
+    assert '"payout": 400.0' in result
+    assert '"needs_sign_off": false' in result
+
+
+def test_the_instructions_send_the_agent_to_the_payout_tool(client):
+    instructions = client.get("/api/instructions").json()["claim"]
+    assert "payout tool" in instructions
+
+
+def test_a_claim_is_traced_to_one_langfuse_session(monkeypatch):
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    assert harness.trace("CLM-1001", "t-1") == {}
+
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-test")
+    config = harness.trace("CLM-1001", "t-1")
+    assert config.get("metadata") == {"langfuse_session_id": "CLM-1001 t-1"}
+    callbacks = config.get("callbacks")
+    assert isinstance(callbacks, list)
+    assert len(callbacks) == 1
+
+
 def test_a_claim_agent_going_round_in_circles_stops(client):
     model = StubModel(messages=(call("get_claim") for _ in itertools.count()))
     report = work("CLM-1004", model)

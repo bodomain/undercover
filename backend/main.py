@@ -25,6 +25,9 @@ from backend.models import (
     Instructions,
     Payment,
     PaymentRequest,
+    PayoutRequest,
+    PayoutResult,
+    PayoutStep,
     Policy,
     PreviousClaim,
     Run,
@@ -38,6 +41,7 @@ from backend.models import (
     Todo,
     TodosRequest,
 )
+from backend.payout import work_out_payout
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
 ATTEMPTS = 2
@@ -86,6 +90,16 @@ def find_claim(db: sqlite3.Connection, claim_id: str) -> sqlite3.Row:
     if row is None:
         raise HTTPException(404, f"Claim {claim_id} not found")
     return row
+
+
+def find_policy(db: sqlite3.Connection, policy_id: str) -> str:
+    """Return one policy's record, or raise a 404."""
+    row = db.execute(
+        "SELECT record FROM policies WHERE policy_id = ?", (policy_id,)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, f"Policy {policy_id} not found")
+    return row["record"]
 
 
 def to_summary(row: sqlite3.Row) -> ClaimSummary:
@@ -188,12 +202,7 @@ def get_claim(claim_id: str, db: Database) -> Claim:
 @app.get("/api/policies/{policy_id}", operation_id="get_policy")
 def get_policy(policy_id: str, db: Database) -> Policy:
     """Get a policy: the plan, add-ons, purchase date, trip and travelers."""
-    row = db.execute(
-        "SELECT record FROM policies WHERE policy_id = ?", (policy_id,)
-    ).fetchone()
-    if row is None:
-        raise HTTPException(404, f"Policy {policy_id} not found")
-    return Policy(**json.loads(row["record"]))
+    return Policy(**json.loads(find_policy(db, policy_id)))
 
 
 @app.get("/api/customers/{customer_id}/claims", operation_id="get_claim_history")
@@ -233,6 +242,23 @@ def read_section(document: DocumentName, number: int, db: Database) -> Section:
             return section
     title = titles(db)[document].lower()
     raise HTTPException(404, f"Section {number} of the {title} not found")
+
+
+@app.post("/api/payout", operation_id="calculate_payout")
+def calculate_payout(request: PayoutRequest, db: Database) -> PayoutResult:
+    """Work out the payout on an approved claim with UnderCover's payout rules."""
+    result = work_out_payout(
+        json.loads(find_policy(db, request.policy_id)),
+        request.benefit,
+        request.lines,
+        request.paid_by_others,
+        approval_limit(db),
+    )
+    return PayoutResult(
+        calculation=[PayoutStep(**entry) for entry in result["calculation"]],
+        payout=result["payout"],
+        needs_sign_off=result["needs_sign_off"],
+    )
 
 
 @app.get("/api/handlers", operation_id="list_handlers")

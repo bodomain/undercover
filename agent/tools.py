@@ -64,6 +64,19 @@ def read_section(
 
 
 @tool
+def calculate_payout(
+    policy_id: Annotated[str, "The customer's policy id"],
+    benefit: api.Benefit,
+    lines: list[api.PayoutLine],
+    paid_by_others: Annotated[
+        float, "Anything others have paid or refunded for the same loss, 0 if none"
+    ],
+) -> str:
+    """Work out the payout on an approved claim with UnderCover's payout rules."""
+    return json.dumps(api.calculate_payout(policy_id, benefit, lines, paid_by_others))
+
+
+@tool
 def record_decision(
     decision: api.DecisionKind,
     payout: Annotated[float, "In US dollars, and 0 for a decline or a referral"],
@@ -115,6 +128,7 @@ CLAIM_TOOLS = [
     search_documents,
     read_section,
     record_decision,
+    calculate_payout,
     pay_claim,
 ]
 QUEUE_TOOLS = [list_claims, write_todos, work_claim]

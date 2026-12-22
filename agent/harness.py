@@ -21,6 +21,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
+from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
@@ -103,6 +104,17 @@ def ask(text: str) -> InputAgentState:
     return {"messages": [HumanMessage(text)]}
 
 
+def trace(claim_id: str, thread_id: str) -> RunnableConfig:
+    """Trace a claim's work to one Langfuse session, named after the claim and its
+    thread, when the Langfuse keys are in the environment."""
+    if not os.getenv("LANGFUSE_PUBLIC_KEY"):
+        return {}
+    return {
+        "callbacks": [CallbackHandler()],
+        "metadata": {"langfuse_session_id": f"{claim_id} {thread_id}"},
+    }
+
+
 def describe(error: Exception) -> str:
     """Say in one line what went wrong."""
     lines = str(error).splitlines()
@@ -143,10 +155,15 @@ def claim_agent(llm: BaseChatModel) -> ClaimAgent:
 
 def work_claim(claim_id: str, agent: ClaimAgent) -> str:
     """Work one claim from a clean start, as a new attempt, and report how it ended."""
-    api.start_claim(claim_id, str(uuid.uuid4()))
+    thread_id = str(uuid.uuid4())
+    api.start_claim(claim_id, thread_id)
     reason = NO_DECISION
     try:
-        agent.invoke(ask(f"Claim {claim_id}"), context=ClaimContext(claim_id))
+        agent.invoke(
+            ask(f"Claim {claim_id}"),
+            trace(claim_id, thread_id),
+            context=ClaimContext(claim_id),
+        )
     except Exception as error:  # a claim that fails must not stop the run
         reason = describe(error)
     claim = api.get_claim(claim_id)

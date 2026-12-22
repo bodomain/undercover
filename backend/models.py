@@ -4,6 +4,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
+from backend import payout
+
 Status = Literal[
     "waiting", "in_progress", "waiting_for_sign_off", "decided", "left_for_handler"
 ]
@@ -204,3 +206,26 @@ class TodosRequest(BaseModel):
 
 class FinishRequest(BaseModel):
     summary: str = Field(min_length=1, description="The summary for the handlers")
+
+
+class PayoutRequest(BaseModel):
+    policy_id: str = Field(description="The customer's policy id")
+    benefit: payout.Benefit = Field(description="The benefit the claim is paid under")
+    lines: list[payout.Line] = Field(
+        description="The covered items and expenses, with any excluded ones left out"
+    )
+    paid_by_others: float = Field(
+        ge=0,
+        description="Anything others have paid or refunded for the same loss",
+    )
+
+
+class PayoutStep(BaseModel):
+    step: str
+    amount: float
+
+
+class PayoutResult(BaseModel):
+    calculation: list[PayoutStep]
+    payout: float
+    needs_sign_off: bool
