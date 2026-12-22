@@ -4,13 +4,13 @@ The claims pilot in `docs/PLAN.md` and the harness in `docs/PLAN_HARNESS.md` are
 
 ## Running it
 
-- `npm run dev` starts the backend on port 8000 and the dashboard on http://localhost:5173.
-- `uv run -m backend.seed` rebuilds the database from `data/`, putting every claim back in the queue.
+- `npm run dev` starts the backend on port 8000 and the dashboard on http://localhost:5173. It passes `.env` to the backend, so the backend runs on the Supabase database in `DATABASE_URL` when it's there, and on SQLite otherwise.
+- `uv run -m backend.seed` rebuilds the SQLite database from `data/`, putting every claim back in the queue. On Supabase, `uv run --env-file .env -m backend.seed` does the same there.
 - `uv run -m agent` works the whole queue with the queue agent. `uv run -m agent --cap 5` works at most five claims and leaves the rest waiting. `uv run -m agent CLM-1001` works one claim with the claim agent alone. Each prints a report line per claim, and a queue run ends with its summary. All use the OpenAI Responses API with `OPENAI_API_KEY` from `.env`.
 
 ## Built
 
-- `backend/`: SQLite database seeded from `data/` (never `data/evals/`), at `undercover.db` or the path in `UNDERCOVER_DB`, created on startup when missing. A test checks that every operation follows the API rules.
+- `backend/`: SQLAlchemy Core over the database in `DATABASE_URL` when it's in the environment, else SQLite at `undercover.db` or the path in `UNDERCOVER_DB`, with every table in a schema of its own, `undercover`, on Postgres. Seeded from `data/` (never `data/evals/`) on startup when empty, and by `uv run -m backend.seed`. Each process holds at most 4 connections to the Supabase session pooler. A test checks that every operation follows the API rules.
   - Read operations: `health`, `list_claims`, `get_claim`, `get_policy`, `get_claim_history`, `list_handlers`, `list_steps`, `get_instructions`, `search_documents`, `read_section`, `calculate_payout`, `get_latest_run`.
   - Payout rules: `backend/payout.py` holds UnderCover's payout rules, from the Week 2 Day 1 lab, reading the plan limits from `data/plans.json`. The `calculate_payout` operation works out a payout from a policy record and the lines the caller sends, taking the approval limit from the settings in the database.
   - Workflow operations: `start_claim`, `record_step`, `record_decision`, `pay_claim`, `sign_off_claim`, `fail_claim`, `start_run`, `write_todos`, `finish_run`.

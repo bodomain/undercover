@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.database import seed
+from backend.database import dispose, seed
 from backend.main import app
 
 
@@ -13,7 +13,8 @@ def database(tmp_path, monkeypatch):
     path = tmp_path / "undercover.db"
     monkeypatch.setenv("UNDERCOVER_DB", str(path))
     seed(path)
-    return path
+    yield path
+    dispose()
 
 
 @pytest.fixture

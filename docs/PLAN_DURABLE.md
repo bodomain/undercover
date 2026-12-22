@@ -96,14 +96,14 @@ Bring the payout rules into the backend as the `calculate_payout` operation, giv
 
 Move the backend's database to SQLAlchemy Core, so the same queries run on SQLite and on the Supabase database in `DATABASE_URL`, with every table in the `undercover` schema.
 
-- [ ] `uv run -m backend.seed`, with no `DATABASE_URL`, still prints `Seeded 25 claims, 50 policies, 49 customers and 3 handlers into undercover.db`
-- [ ] `uv run --env-file .env -m backend.seed` reseeds Supabase; through the Supabase MCP server the `undercover` schema holds our tables, and `claims` has 25 rows all `waiting`
-- [ ] With `DATABASE_URL` passed by `npm run dev`, `curl -s localhost:8000/api/claims` returns the 25 claims from Supabase
-- [ ] The backend uses Supabase only when `DATABASE_URL` is in its environment: the dev scripts pass `.env`, and pytest, run without it, never opens a network connection
-- [ ] The backend's engine holds at most 4 connections: during the dev run above, `pg_stat_activity` through the Supabase MCP server shows at most 4 connections whose user is postgres from the backend
-- [ ] `backend/main.py` and `backend/database.py` import no `sqlite3`; every query is written once in SQLAlchemy Core
-- [ ] Every existing pytest suite passes unchanged on SQLite, with `.env` moved out of the way
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] `uv run -m backend.seed`, with no `DATABASE_URL`, still prints `Seeded 25 claims, 50 policies, 49 customers and 3 handlers into undercover.db`
+- [x] `uv run --env-file .env -m backend.seed` reseeds Supabase; through the Supabase MCP server the `undercover` schema holds our tables, and `claims` has 25 rows all `waiting`
+- [x] With `DATABASE_URL` passed by `npm run dev`, `curl -s localhost:8000/api/claims` returns the 25 claims from Supabase
+- [x] The backend uses Supabase only when `DATABASE_URL` is in its environment: the dev scripts pass `.env`, and pytest, run without it, never opens a network connection
+- [x] The backend's engine holds at most 4 connections: during the dev run above, `pg_stat_activity` through the Supabase MCP server shows at most 4 connections whose user is postgres from the backend
+- [x] `backend/main.py` and `backend/database.py` import no `sqlite3`; every query is written once in SQLAlchemy Core
+- [x] Every existing pytest suite passes unchanged on SQLite, with `.env` moved out of the way
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 3: The claim agent as a LangGraph graph
 
