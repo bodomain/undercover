@@ -3,6 +3,7 @@ from contextlib import closing
 
 import pytest
 
+import backend.main
 from backend.tests.claim_requests import decide, pay, sign_off, start
 
 
@@ -143,10 +144,19 @@ def test_sign_off(client):
     decide(client, "CLM-1002", "approve", 1350.0)
     assert sign_off(client, "CLM-1002", "HND-99").status_code == 404
     claim = sign_off(client, "CLM-1002", "HND-01").json()
-    assert claim["status"] == "decided"
-    assert claim["payment"]["amount"] == 1350.0
-    assert claim["payment"]["signed_off_by"] == "Dana Whitfield"
-    assert pay(client, "CLM-1002", 1350.0).json()["amount"] == 1350.0
+    assert claim["status"] == "in_progress"
+    assert claim["payment"] is None
+    assert claim["sign_off"]["signed_off_by"] == "Dana Whitfield"
+    assert claim["sign_off"]["signed_off_at"]
+    assert sign_off(client, "CLM-1002", "HND-01").status_code == 409
+
+    payment = pay(client, "CLM-1002", 1350.0).json()
+    assert payment["amount"] == 1350.0
+    assert payment["signed_off_by"] == "Dana Whitfield"
+    assert payment["signed_off_at"] == claim["sign_off"]["signed_off_at"]
+    after = client.get("/api/claims/CLM-1002").json()
+    assert after["status"] == "decided"
+    assert after["payment"]["signed_off_by"] == "Dana Whitfield"
     assert sign_off(client, "CLM-1002", "HND-01").status_code == 409
 
 
@@ -202,3 +212,17 @@ def test_list_handlers(client):
         "Priya Raman",
     ]
     assert all(h["can_approve_over_limit"] for h in handlers)
+
+
+def test_the_agent_is_told_once_the_sign_off_is_saved(client, monkeypatch):
+    start(client, "CLM-1002")
+    decide(client, "CLM-1002", "approve", 1350.0)
+    told = []
+
+    def post(url, **kwargs):
+        told.append(client.get("/api/claims/CLM-1002").json())
+
+    monkeypatch.setattr(backend.main.httpx, "post", post)
+    sign_off(client, "CLM-1002", "HND-01")
+    assert [claim["status"] for claim in told] == ["in_progress"]
+    assert told[0]["sign_off"]["signed_off_by"] == "Dana Whitfield"

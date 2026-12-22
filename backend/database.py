@@ -36,11 +36,13 @@ CLAIM_VIEW_DDL = """
 CREATE VIEW claim_view AS
 SELECT
     claims.claim_id, claims.record, claims.status, claims.thread_id,
-    claims.attempts,
+    claims.attempts, claims.signed_off_by, claims.signed_off_at,
     customers.name AS customer_name,
     decisions.decision, decisions.payout, decisions.section, decisions.reason,
     decisions.decided_at,
-    payments.amount, payments.paid_at, payments.signed_off_by
+    payments.amount, payments.paid_at,
+    payments.signed_off_by AS paid_signed_off_by,
+    payments.signed_off_at AS paid_signed_off_at
 FROM claims
 JOIN customers USING (customer_id)
 LEFT JOIN decisions USING (claim_id)
@@ -93,6 +95,8 @@ claims = Table(
     Column("status", String, nullable=False),
     Column("thread_id", String),
     Column("attempts", Integer, nullable=False),
+    Column("signed_off_by", String),
+    Column("signed_off_at", String),
 )
 decisions = Table(
     "decisions",
@@ -111,6 +115,7 @@ payments = Table(
     Column("amount", Float, nullable=False),
     Column("paid_at", String, nullable=False),
     Column("signed_off_by", String),
+    Column("signed_off_at", String),
 )
 steps = Table(
     "steps",
@@ -149,6 +154,8 @@ claim_view = Table(
     Column("status", String),
     Column("thread_id", String),
     Column("attempts", Integer),
+    Column("signed_off_by", String),
+    Column("signed_off_at", String),
     Column("customer_name", String),
     Column("decision", String),
     Column("payout", Float),
@@ -157,7 +164,8 @@ claim_view = Table(
     Column("decided_at", String),
     Column("amount", Float),
     Column("paid_at", String),
-    Column("signed_off_by", String),
+    Column("paid_signed_off_by", String),
+    Column("paid_signed_off_at", String),
 )
 
 _ENGINES: dict[str, Engine] = {}

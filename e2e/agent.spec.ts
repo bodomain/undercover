@@ -73,9 +73,12 @@ test("a handler signs off a payout over the limit", async ({
   });
   await page.getByRole("button", { name: "Sign off" }).click();
   await expect(
-    page.locator(".claim-heading").getByText("Decided"),
+    page.locator(".claim-heading").getByText("In progress"),
   ).toBeVisible();
-  await expect(
-    page.getByText("Paid $1,350.00, signed off by Dana Whitfield"),
-  ).toBeVisible();
+  await expect(page.getByText(/Signed off by Dana Whitfield at/)).toBeVisible();
+
+  // The backend told the agent's stand-in service on port 8003 to pick the
+  // claim back up; the tests never reach the service npm run dev starts.
+  const calls = await request.get("http://127.0.0.1:8003/calls");
+  expect(await calls.json()).toContain("CLM-1020");
 });

@@ -94,7 +94,12 @@ const approved: Claim = {
   status: "decided",
   thread_id: "t-1",
   decision: approval,
-  payment: { amount: 420, paid_at: decidedAt, signed_off_by: null },
+  payment: {
+    amount: 420,
+    paid_at: decidedAt,
+    signed_off_by: null,
+    signed_off_at: null,
+  },
 };
 
 const held: Claim = {
@@ -243,6 +248,7 @@ it("shows new steps and the decision as the agent works", async () => {
 });
 
 it("lets a handler sign off a held payment", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { routes, fetchMock } = showClaim(held);
   const panel = await decisionPanel();
   expect(panel.getByText(/waits for a handler's sign-off/)).toBeDefined();
@@ -255,22 +261,33 @@ it("lets a handler sign off a held payment", async () => {
 
   const signedOff: Claim = {
     ...held,
-    status: "decided",
-    payment: {
-      amount: 1350,
-      paid_at: decidedAt,
-      signed_off_by: "Dana Whitfield",
-    },
+    status: "in_progress",
+    sign_off: { signed_off_by: "Dana Whitfield", signed_off_at: decidedAt },
   };
   routes["POST /api/claims/CLM-1002/sign-off"] = signedOff;
   fireEvent.change(select, { target: { value: "HND-01" } });
   routes["GET /api/claims/CLM-1002"] = signedOff;
   fireEvent.click(button);
 
-  const payment = await panel.findByText(/signed off by Dana Whitfield/);
-  expect(payment.textContent).toBe(
-    "Paid $1,350.00, signed off by Dana Whitfield",
-  );
+  const signing = await panel.findByText(/Signed off by Dana Whitfield at/);
+  expect(signing.textContent).toContain("The agent is paying this claim.");
+  expect(screen.getAllByText("In progress").length).toBeGreaterThan(0);
+
+  routes["GET /api/claims/CLM-1002"] = {
+    ...signedOff,
+    status: "decided",
+    payment: {
+      amount: 1350,
+      paid_at: decidedAt,
+      signed_off_by: "Dana Whitfield",
+      signed_off_at: decidedAt,
+    },
+  };
+  await act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
+
+  const payment = await panel.findByText(/^Paid/);
+  expect(payment.textContent).toContain("Paid $1,350.00");
+  expect(payment.textContent).toContain("signed off by Dana Whitfield at");
   const [, init] = fetchMock.mock.calls.find(
     ([path, request]) =>
       path === "/api/claims/CLM-1002/sign-off" && request?.method === "POST",

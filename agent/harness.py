@@ -5,6 +5,8 @@ import json
 import logging
 import os
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import partial
 from typing import Annotated, Any, TypedDict, cast
 
@@ -127,6 +129,19 @@ def checkpointer() -> BaseCheckpointSaver:
             saver.setup()
         _SAVERS[url] = saver
     return _SAVERS[url]
+
+
+@contextmanager
+def postgres_saver() -> Iterator[PostgresSaver]:
+    """The checkpointer on a connection of its own, for the life of one use:
+    Supabase closes connections that sit idle, and the agent's service may sit
+    idle for hours between sign-offs."""
+    saver = PostgresSaver(postgres_connection())
+    saver.setup()
+    try:
+        yield saver
+    finally:
+        saver.conn.close()
 
 
 def ask(text: str) -> InputAgentState:
@@ -270,9 +285,13 @@ def after_route(state: ClaimState) -> Any:
     return state["way"] or END
 
 
-def claim_agent(llm: BaseChatModel) -> ClaimAgent:
+def claim_agent(
+    llm: BaseChatModel, saver: BaseCheckpointSaver | None = None
+) -> ClaimAgent:
     """Build the claim agent: a graph that saves its progress after every step,
-    pays an approval as its last step, and waits when the backend holds a payout."""
+    pays an approval as its last step, and waits when the backend holds a payout.
+    The checkpointer is the process's own, or the one given, as the agent's
+    service gives each request a connection of its own."""
     agent = call_model(llm, SystemMessage(api.get_instructions()["claim"]))
     builder = StateGraph(ClaimState, context_schema=ClaimContext)
     builder.add_node("agent", agent)
@@ -286,7 +305,7 @@ def claim_agent(llm: BaseChatModel) -> ClaimAgent:
     builder.add_conditional_edges("route", after_route, ["approval", "pay", END])
     builder.add_edge("approval", "pay")
     builder.add_edge("pay", END)
-    return builder.compile(checkpointer=checkpointer())
+    return builder.compile(checkpointer=saver or checkpointer())
 
 
 def work_claim(claim_id: str, agent: ClaimAgent) -> str:
@@ -318,7 +337,7 @@ def carry_on(claim: dict[str, Any], agent: ClaimAgent) -> str:
     try:
         if state.next == ("approval",):
             agent.invoke(
-                Command(resume=None),
+                Command(resume=claim["sign_off"]),
                 config,
                 durability="sync",
                 context=ClaimContext(claim_id),

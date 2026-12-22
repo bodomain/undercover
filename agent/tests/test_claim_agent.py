@@ -86,6 +86,31 @@ def test_a_failed_payment_leaves_the_approval_unpaid(client, monkeypatch):
     assert report == "CLM-1001  approve  $420.00, not paid"
 
 
+def test_a_sign_off_picks_the_claim_back_up(client):
+    agent = harness.claim_agent(stub(*decide("approve", 1350.0)))
+    assert harness.work_claim("CLM-1002", agent) == (
+        "CLM-1002  approve  $1,350.00, waiting for sign-off"
+    )
+
+    # The handler signs off through the backend, which hands the claim back.
+    signed_off = client.post(
+        "/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"}
+    ).json()
+    assert signed_off["status"] == "in_progress"
+    assert signed_off["payment"] is None
+    assert signed_off["sign_off"]["signed_off_by"] == "Dana Whitfield"
+
+    report = harness.carry_on(signed_off, agent)
+    assert report == "CLM-1002  approve  $1,350.00"
+
+    claim = client.get("/api/claims/CLM-1002").json()
+    assert claim["status"] == "decided"
+    assert claim["attempts"] == 1
+    assert claim["payment"]["amount"] == 1350.0
+    assert claim["payment"]["signed_off_by"] == "Dana Whitfield"
+    assert claim["payment"]["signed_off_at"] == signed_off["sign_off"]["signed_off_at"]
+
+
 def test_a_claim_stopped_partway_is_carried_on(client):
     stopped = harness.claim_agent(
         stub(call("get_claim"), RuntimeError("The process died"))

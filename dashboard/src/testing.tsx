@@ -71,6 +71,7 @@ export const claim: Claim = {
   status: "waiting",
   thread_id: null,
   attempts: 0,
+  sign_off: null,
   decision: null,
   payment: null,
 };

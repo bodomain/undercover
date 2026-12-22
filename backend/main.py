@@ -1,14 +1,16 @@
 """The UnderCover backend."""
 
 import json
+import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+import httpx
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from sqlalchemy import Connection, RowMapping, delete, insert, select, update
 
 from backend.database import (
@@ -48,6 +50,7 @@ from backend.models import (
     RunRequest,
     Section,
     SectionMatch,
+    SignOff,
     SignOffRequest,
     StartRequest,
     Step,
@@ -60,6 +63,7 @@ from backend.payout import work_out_payout
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
 ATTEMPTS = 2
+NOTIFY_TIMEOUT = 5
 
 
 @asynccontextmanager
@@ -134,13 +138,23 @@ def to_summary(row: RowMapping) -> ClaimSummary:
 
 
 def to_claim(row: RowMapping) -> Claim:
-    """Build a claim in full, with its decision and payment, from its row."""
+    """Build a claim in full, with its sign-off, decision and payment, from its row."""
     decision = None
     if row["decision"] is not None:
         decision = Decision(**{field: row[field] for field in Decision.model_fields})
     payment = None
     if row["paid_at"] is not None:
-        payment = Payment(**{field: row[field] for field in Payment.model_fields})
+        payment = Payment(
+            amount=row["amount"],
+            paid_at=row["paid_at"],
+            signed_off_by=row["paid_signed_off_by"],
+            signed_off_at=row["paid_signed_off_at"],
+        )
+    sign_off = None
+    if row["signed_off_by"] is not None:
+        sign_off = SignOff(
+            signed_off_by=row["signed_off_by"], signed_off_at=row["signed_off_at"]
+        )
     return Claim(
         **json.loads(row["record"])
         | {
@@ -148,6 +162,7 @@ def to_claim(row: RowMapping) -> Claim:
             "customer_name": row["customer_name"],
             "thread_id": row["thread_id"],
             "attempts": row["attempts"],
+            "sign_off": sign_off,
             "decision": decision,
             "payment": payment,
         }
@@ -155,16 +170,26 @@ def to_claim(row: RowMapping) -> Claim:
 
 
 def pay(
-    db: Connection, claim_id: str, amount: float, signed_off_by: str | None
+    db: Connection,
+    claim_id: str,
+    amount: float,
+    signed_off_by: str | None,
+    signed_off_at: str | None,
 ) -> Payment:
-    """Record a payment on a claim."""
-    payment = Payment(amount=amount, paid_at=now(), signed_off_by=signed_off_by)
+    """Record a payment on a claim, with the sign-off it needed, if it needed one."""
+    payment = Payment(
+        amount=amount,
+        paid_at=now(),
+        signed_off_by=signed_off_by,
+        signed_off_at=signed_off_at,
+    )
     db.execute(
         insert(payments).values(
             claim_id=claim_id,
             amount=payment.amount,
             paid_at=payment.paid_at,
             signed_off_by=payment.signed_off_by,
+            signed_off_at=payment.signed_off_at,
         )
     )
     return payment
@@ -214,6 +239,11 @@ def running_run(db: Connection, run_id: str) -> Run:
     if run.status != "running":
         raise HTTPException(409, f"Run {run_id} has finished")
     return run
+
+
+def not_held(claim_id: str) -> HTTPException:
+    """The 409 for a claim that isn't waiting for a handler's sign-off."""
+    return HTTPException(409, f"Claim {claim_id} is not waiting for sign-off")
 
 
 @app.get("/api/health", operation_id="health")
@@ -401,17 +431,30 @@ def pay_claim(claim_id: str, request: PaymentRequest, db: Database) -> Payment:
         return Payment(  # a repeat of the recorded payment is done
             amount=claim["amount"],
             paid_at=claim["paid_at"],
-            signed_off_by=claim["signed_off_by"],
+            signed_off_by=claim["paid_signed_off_by"],
+            signed_off_at=claim["paid_signed_off_at"],
         )
-    return pay(db, claim_id, claim["payout"], None)
+    payment = pay(
+        db, claim_id, claim["payout"], claim["signed_off_by"], claim["signed_off_at"]
+    )
+    if claim["status"] == "in_progress":  # a signed-off payout ends the claim
+        db.execute(
+            update(claims).where(claims.c.claim_id == claim_id).values(status="decided")
+        )
+    return payment
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
-def sign_off_claim(claim_id: str, request: SignOffRequest, db: Database) -> Claim:
-    """Sign off a held payout as a handler, which pays it and decides the claim."""
+def sign_off_claim(
+    claim_id: str,
+    request: SignOffRequest,
+    background: BackgroundTasks,
+    db: Database,
+) -> Claim:
+    """Record a handler's sign-off on a held payout, which hands the claim back."""
     claim = find_claim(db, claim_id)
     if claim["status"] != "waiting_for_sign_off":
-        raise HTTPException(409, f"Claim {claim_id} is not waiting for sign-off")
+        raise not_held(claim_id)
     row = (
         db.execute(select(handlers).where(handlers.c.handler_id == request.handler_id))
         .mappings()
@@ -425,11 +468,31 @@ def sign_off_claim(claim_id: str, request: SignOffRequest, db: Database) -> Clai
             403,
             f"{handler.name} can't sign off payouts over {dollars(approval_limit(db))}",
         )
-    pay(db, claim_id, claim["payout"], handler.name)
-    db.execute(
-        update(claims).where(claims.c.claim_id == claim_id).values(status="decided")
-    )
+    # Saved in a transaction of its own, before the agent is told: a sign-off
+    # reaches the agent only once it is saved. The status in the WHERE closes
+    # the race with a second sign-off arriving alongside this one.
+    with engine().connect() as connection, connection.begin():
+        signed_off = connection.execute(
+            update(claims)
+            .where(claims.c.claim_id == claim_id)
+            .where(claims.c.status == "waiting_for_sign_off")
+            .values(
+                status="in_progress",
+                signed_off_by=handler.name,
+                signed_off_at=now(),
+            )
+        )
+    if signed_off.rowcount == 0:
+        raise not_held(claim_id)
+    background.add_task(notify, claim_id)
     return to_claim(find_claim(db, claim_id))
+
+
+def notify(claim_id: str) -> None:
+    """Tell the agent's service to pick the claim back up, if it can be reached."""
+    agent = os.getenv("UNDERCOVER_AGENT", "http://127.0.0.1:8002")
+    with suppress(httpx.HTTPError):  # the sign-off stands; the next run picks it up
+        httpx.post(f"{agent}/api/claims/{claim_id}/signed-off", timeout=NOTIFY_TIMEOUT)
 
 
 @app.post("/api/claims/{claim_id}/failure", operation_id="fail_claim")

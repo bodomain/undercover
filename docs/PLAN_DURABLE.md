@@ -125,15 +125,15 @@ Rebuild the claim agent as the hand-written graph in the design, paying as a ste
 
 A sign-off records who signed off and when, hands the claim back to the agent's service, and the graph pays it. The backend's sign-off no longer pays.
 
-- [ ] Backend tests: `sign_off_claim` on a held claim records the handler and the time, moves the claim to `in_progress`, pays nothing, and returns the claim; a second sign-off returns 409; `pay_claim` on the signed-off claim pays its payout, recording who signed off and when, and the claim is `decided`; `pay_claim` before any sign-off still returns 403
-- [ ] The backend tells the agent's service after the sign-off is saved, at `UNDERCOVER_AGENT` in the environment or `http://127.0.0.1:8002`, without waiting for the payment, and the sign-off stands when the service can't be reached
-- [ ] `agent/service.py` serves `signed_off` and resumes the claim's thread with `Command(resume=...)`; `npm run dev` starts it beside the backend and the dashboard, and it holds one database connection
-- [ ] Stub model test: a claim paused over the limit, signed off through the backend and resumed, is paid once, and the payment records the handler and the sign-off time; the claim shows as in progress between the sign-off and the payment
-- [ ] Stub model test: a sign-off that arrives while the agent is away is picked up by the next run of the graph, not lost
-- [ ] The e2e tests run a stand-in service on port 8003 in place of the agent's, and the backend they start is pointed at it: a handler signing off on the dashboard sends `signed_off` to the stand-in, and the claim page shows In progress with the sign-off, without the payment
-- [ ] vitest covers the claim page between sign-off and payment: the sign-off's handler and time are shown while the claim is in progress
-- [ ] **Live**, in the browser through the Playwright MCP server: a claim held over the limit, signed off on the dashboard, shows as paid within five seconds, with the handler and the time
-- [ ] `npm run check` passes with `.env` moved out of the way
+- [x] Backend tests: `sign_off_claim` on a held claim records the handler and the time, moves the claim to `in_progress`, pays nothing, and returns the claim; a second sign-off returns 409; `pay_claim` on the signed-off claim pays its payout, recording who signed off and when, and the claim is `decided`; `pay_claim` before any sign-off still returns 403
+- [x] The backend tells the agent's service after the sign-off is saved, at `UNDERCOVER_AGENT` in the environment or `http://127.0.0.1:8002`, without waiting for the payment, and the sign-off stands when the service can't be reached
+- [x] `agent/service.py` serves `signed_off` and resumes the claim's thread with `Command(resume=...)`; `npm run dev` starts it beside the backend and the dashboard. It takes a fresh database connection per sign-off, because Supabase closes connections that sit idle between them
+- [x] Stub model test: a claim paused over the limit, signed off through the backend and resumed, is paid once, and the payment records the handler and the sign-off time; the claim shows as in progress between the sign-off and the payment
+- [x] Stub model test: a sign-off that arrives while the agent is away is picked up by the next run of the graph, not lost
+- [x] The e2e tests run a stand-in service on port 8003 in place of the agent's, and the backend they start is pointed at it: a handler signing off on the dashboard sends `signed_off` to the stand-in, and the claim page shows In progress with the sign-off, without the payment
+- [x] vitest covers the claim page between sign-off and payment: the sign-off's handler and time are shown while the claim is in progress
+- [x] **Live**, in the browser (the Playwright MCP server couldn't run here, so the repo's own Playwright drove the same check): a claim held over the limit, signed off on the dashboard, shows as paid within five seconds, with the handler and the time. It was decided and paid within 3.2 seconds
+- [x] `npm run check` passes with `.env` moved out of the way
 
 ## Phase 5: Work that survives a restart
 
