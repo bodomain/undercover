@@ -1,53 +1,39 @@
 import { expect, test } from "@playwright/test";
-import { post, put } from "./api";
+import { post } from "./api";
 
-// These tests stand in for the queue agent and a claim agent by calling the
-// API through the dashboard's proxy, and watch the pages update without a
-// reload. Only this file starts runs, and it uses claims no other test touches.
-
-test("the queue shows the agent's to-do list as it works", async ({
+test("the queue starts a dispatch and shows its claims and summary", async ({
   page,
   request,
 }) => {
   await page.goto("/");
-  const panel = page.locator("section", {
-    has: page.getByRole("heading", { name: "Current run" }),
+  const dispatch = page.getByRole("region", { name: "Dispatch" });
+  const concurrency = dispatch.getByRole("spinbutton");
+  await expect(concurrency).toHaveValue("3");
+  await concurrency.fill("7");
+  await dispatch.getByRole("button", { name: "Start dispatch" }).click();
+  await expect(dispatch.getByRole("status")).toHaveText("Start accepted.");
+  await expect
+    .poll(async () => {
+      const response = await request.get("http://127.0.0.1:8003/starts");
+      return (await response.json()) as object[];
+    })
+    .toContainEqual({ path: "/api/dispatches", concurrency: 7 });
+
+  const created = await post(request, "/api/runs", {
+    concurrency: 7,
+    evaluation_set: null,
+    tiny: false,
+    model: "gpt-6-luna",
+    reasoning_effort: "low",
   });
-  await expect(panel).toBeVisible();
-
-  const response = await post(request, "/api/runs", { cap: 2 });
-  const { run_id } = (await response.json()) as { run_id: string };
-  const write = (first: string, second: string) =>
-    put(request, `/api/runs/${run_id}/todos`, {
-      todos: [
-        { content: "CLM-1013 Seven hour delay leaving Chicago", status: first },
-        { content: "CLM-1014 Duffel bag lost", status: second },
-      ],
-    });
-  const items = panel.getByRole("listitem");
-
-  await write("to_do", "to_do");
-  await expect(panel.getByText("Running", { exact: true })).toBeVisible();
-  await expect(items).toHaveText([/^To do.*CLM-1013/, /^To do.*CLM-1014/]);
-
-  await write("in_progress", "to_do");
-  await expect(items).toHaveText([
-    /^In progress.*CLM-1013/,
-    /^To do.*CLM-1014/,
-  ]);
-
-  await write("done", "in_progress");
-  await expect(items).toHaveText([/^Done.*CLM-1013/, /^In progress.*CLM-1014/]);
-
-  await post(request, `/api/runs/${run_id}/finish`, {
-    summary: "Worked 2 claims: 2 approved.",
+  const run = (await created.json()) as { run_id: string };
+  await expect(dispatch.getByRole("link", { name: "CLM-1001" })).toBeVisible();
+  await expect(dispatch.getByText("Running")).toBeVisible();
+  await post(request, "/api/runs/" + run.run_id + "/finish", {
+    status: "finished",
   });
-  await expect(panel.getByText("Finished", { exact: true })).toBeVisible();
-  await expect(panel.getByText("Summary for the handlers")).toBeVisible();
-  await expect(panel.getByText("Worked 2 claims: 2 approved.")).toBeVisible();
-
-  await items.first().getByRole("link", { name: "CLM-1013" }).click();
-  await expect(page).toHaveURL("/claims/CLM-1013");
+  await expect(dispatch.getByText("Finished")).toBeVisible();
+  await expect(dispatch.getByText("Summary for the handlers")).toBeVisible();
 });
 
 test("a claim that fails twice is left for a handler", async ({

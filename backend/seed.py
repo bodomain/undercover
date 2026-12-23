@@ -3,13 +3,18 @@
 On Supabase, run: uv run --env-file .env -m backend.seed
 """
 
+import argparse
 import os
+
+from dotenv import load_dotenv
 
 from backend.database import database_path, engine, seed
 
 
-def main() -> None:
+def main(*, load_env: bool = False) -> None:
     """Rebuild the database and say what it holds."""
+    if load_env:
+        load_dotenv()
     db = engine()
     where = (
         "the Supabase database in DATABASE_URL"
@@ -25,4 +30,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Rebuild the UnderCover database.")
+    parser.add_argument("--load-env", action="store_true", help="load the repo .env")
+    main(load_env=parser.parse_args().load_env)

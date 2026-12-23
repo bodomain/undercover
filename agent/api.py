@@ -178,3 +178,7 @@ def record_model_usage(claim_id: str, usage: dict[str, Any]) -> dict[str, Any]:
 
 def record_work_time(claim_id: str, work: dict[str, Any]) -> dict[str, Any]:
     return _call("PUT", f"/claims/{claim_id}/work-time", json=work)
+
+
+def stop_running_runs() -> list[str]:
+    return _call("POST", "/runs/stop")

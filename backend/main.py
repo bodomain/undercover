@@ -1,17 +1,16 @@
 """The UnderCover backend."""
 
 import json
-import os
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
-import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from sqlalchemy import Connection, RowMapping, insert, select, update
 
+from backend import agent_service
 from backend.claim_metrics import router as metrics_router
 from backend.database import (
     claim_view,
@@ -58,7 +57,6 @@ from backend.runs import router as runs_router
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
 ATTEMPTS = 2
-NOTIFY_TIMEOUT = 5
 
 
 @asynccontextmanager
@@ -69,6 +67,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
+app.include_router(agent_service.router)
 app.include_router(metrics_router)
 app.include_router(runs_router)
 
@@ -460,15 +459,8 @@ def sign_off_claim(
         .where(claims.c.claim_id == claim_id)
         .values(status="in_progress", signed_off_by=handler.name, signed_off_at=now())
     )
-    background.add_task(notify, claim_id)
+    background.add_task(agent_service.signed_off, claim_id)
     return to_claim(find_claim(db, claim_id))
-
-
-def notify(claim_id: str) -> None:
-    """Tell the agent's service to pick the claim back up, if it can be reached."""
-    agent = os.getenv("UNDERCOVER_AGENT", "http://127.0.0.1:8002")
-    with suppress(httpx.HTTPError):  # the sign-off stands; the next run picks it up
-        httpx.post(f"{agent}/api/claims/{claim_id}/signed-off", timeout=NOTIFY_TIMEOUT)
 
 
 @app.post("/api/claims/{claim_id}/failure", operation_id="fail_claim")

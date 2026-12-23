@@ -1,35 +1,133 @@
-"""The agent's service, on port 8002: a sign-off reaches it here, and the claim
-it names is picked back up. Start it with npm run dev, beside the backend and the
-dashboard, which passes .env with DATABASE_URL: the claim's saved progress lives
-on Supabase, so the service needs it. uv run -m agent still starts runs from the
-command line.
-"""
+"""Accept runs and resume signed-off claims in the agent process."""
 
-from fastapi import FastAPI
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from functools import partial
+from threading import Lock
+from time import sleep
+from typing import Literal
+
+import httpx
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from langfuse import get_client
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
-from agent import api
-from agent.harness import carry_on, claim_agent, model, reserve_claim
+from agent import api, harness
+from agent.dispatcher import dispatch
 
-app = FastAPI(title="UnderCover Agent")
+log = logging.getLogger(__name__)
+admission = Lock()
+EvaluationSet = Literal["evaluation", "held_out"]
+
+
+def recover_runs() -> None:
+    """Finish recovering saved runs when the backend finishes starting."""
+    attempts = 20
+    for attempt in range(attempts):
+        try:
+            threads = api.stop_running_runs()
+            if threads:
+                saver = harness.checkpointer()
+                for thread in threads:
+                    saver.delete_thread(thread)
+            return
+        except httpx.TransportError:
+            if attempt == attempts - 1:
+                raise
+            sleep(0.5)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Recover persisted runs at startup and release the checkpoint pool at exit."""
+    await run_in_threadpool(recover_runs)
+    try:
+        yield
+    finally:
+        harness.close_checkpointers()
+
+
+app = FastAPI(title="UnderCover Agent", lifespan=lifespan)
+
+
+class DispatchRequest(BaseModel):
+    concurrency: int = Field(strict=True, ge=1, le=25)
+
+
+class EvaluationRequest(DispatchRequest):
+    evaluation_set: EvaluationSet
+    tiny: bool
 
 
 class Report(BaseModel):
-    """How picking a claim back up ended."""
-
     claim_id: str
     report: str
 
 
+def execute_run(
+    concurrency: int, evaluation_set: EvaluationSet | None, tiny: bool
+) -> None:
+    """Create, work and settle one admitted run in the background."""
+    run_id = None
+    status: Literal["finished", "stopped"] = "stopped"
+    try:
+        llm = harness.model()
+        model, effort = harness.model_settings()
+        run_id = api.start_run(concurrency, evaluation_set, tiny, model, effort)[
+            "run_id"
+        ]
+        dispatch(run_id, concurrency, partial(harness.work_run_claim, llm=llm))
+        status = "finished"
+    except Exception:
+        log.exception("Run %s stopped", run_id)
+    finally:
+        try:
+            if run_id is not None:
+                api.finish_run(run_id, status)
+        finally:
+            admission.release()
+        get_client().flush()
+
+
+def accept(
+    background: BackgroundTasks,
+    concurrency: int,
+    evaluation_set: EvaluationSet | None,
+    tiny: bool,
+) -> dict[str, str]:
+    """Reserve the one active slot before scheduling a run."""
+    if not admission.acquire(blocking=False):
+        raise HTTPException(409, "A dispatch or evaluation is already running.")
+    background.add_task(execute_run, concurrency, evaluation_set, tiny)
+    return {"status": "accepted"}
+
+
+@app.post("/api/dispatches", operation_id="start_dispatch", status_code=202)
+def start_dispatch(
+    request: DispatchRequest, background: BackgroundTasks
+) -> dict[str, str]:
+    """Accept a dispatch and work it in the background."""
+    return accept(background, request.concurrency, None, False)
+
+
+@app.post("/api/evaluations", operation_id="start_evaluation", status_code=202)
+def start_evaluation(
+    request: EvaluationRequest, background: BackgroundTasks
+) -> dict[str, str]:
+    """Accept an evaluation and work its copies in the background."""
+    return accept(background, request.concurrency, request.evaluation_set, request.tiny)
+
+
 @app.post("/api/claims/{claim_id}/signed-off", operation_id="signed_off")
 def signed_off(claim_id: str) -> Report:
-    """Pick up the claim a handler has signed off, and pay it."""
-    with reserve_claim(claim_id, wait=True):
+    """Resume the claim approved by a handler."""
+    with harness.reserve_claim(claim_id, wait=True):
         claim = api.get_claim(claim_id)
-        if claim["status"] == "in_progress":
-            line = carry_on(claim, claim_agent(model()))
+        if claim["status"] == "in_progress" and claim["sign_off"] is not None:
+            line = harness.carry_on(claim, harness.claim_agent(harness.model()))
         else:
             line = f"{claim_id}  {claim['status']}"
-    get_client().flush()  # the claim's traces reach Langfuse before the reply
+    get_client().flush()
     return Report(claim_id=claim_id, report=line)

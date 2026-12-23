@@ -118,26 +118,38 @@ export interface Step {
   created_at: string;
 }
 
-export type TodoStatus = "to_do" | "in_progress" | "done" | "left_for_handler";
-export type RunStatus = "running" | "finished";
+export type RunStatus = "running" | "finished" | "stopped";
+export type EvaluationSet = "evaluation" | "held_out";
 
-export interface Todo {
-  content: string;
-  status: TodoStatus;
+export interface RunClaim {
+  claim_id: string;
+  status: Status;
+  decision: DecisionKind | null;
+  payout: number | null;
+  reason: string | null;
+  payment_due: boolean;
+  model_cost: number | null;
+  active_seconds: number;
 }
 
 export interface Run {
   run_id: string;
-  cap: number;
+  concurrency: number;
   status: RunStatus;
+  evaluation_set: EvaluationSet | null;
+  tiny: boolean;
+  model: string;
+  reasoning_effort: string | null;
   started_at: string;
   finished_at: string | null;
+  seconds: number;
+  model_cost: number | null;
+  active_seconds: number;
   summary: string | null;
-  todos: Todo[];
+  claims: RunClaim[];
 }
 
 export interface Instructions {
-  queue: string;
   claim: string;
 }
 
@@ -186,6 +198,8 @@ export const api = {
   getInstructions: () => request<Instructions>("/api/instructions"),
   listHandlers: () => request<Handler[]>("/api/handlers"),
   getLatestRun: () => request<Run | null>("/api/runs/latest"),
+  startDispatch: (concurrency: number) =>
+    post<{ status: "accepted" }>("/api/dispatches", { concurrency }),
   signOff: (claimId: string, handlerId: string) =>
     post<Claim>(`${claimPath(claimId)}/sign-off`, { handler_id: handlerId }),
 };

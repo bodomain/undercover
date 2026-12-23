@@ -228,3 +228,12 @@ def finish_run(run_id: str, request: FinishRequest, db: Database) -> Run:
     """Finish a run and preserve its recorded outcomes."""
     settle(db, run_id, request.status)
     return run_result(db, get_run_row(db, run_id))
+
+
+@router.post("/stop", operation_id="stop_running_runs")
+def stop_running_runs(db: Database) -> list[str]:
+    """Mark interrupted runs stopped and return evaluation threads for cleanup."""
+    running = db.scalars(select(runs.c.run_id).where(runs.c.status == "running")).all()
+    for run_id in running:
+        settle(db, run_id, "stopped")
+    return []

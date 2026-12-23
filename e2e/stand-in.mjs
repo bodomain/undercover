@@ -4,6 +4,7 @@
 import { createServer } from "node:http";
 
 const calls = [];
+const starts = [];
 
 createServer((request, response) => {
   if (request.url === "/health") {
@@ -13,6 +14,26 @@ createServer((request, response) => {
   if (request.url === "/calls") {
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify(calls));
+    return;
+  }
+  if (request.url === "/starts") {
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify(starts));
+    return;
+  }
+  if (
+    request.method === "POST" &&
+    (request.url === "/api/dispatches" || request.url === "/api/evaluations")
+  ) {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      starts.push({ path: request.url, ...JSON.parse(body) });
+      response.statusCode = 202;
+      response.end("{}");
+    });
     return;
   }
   const signedOff = request.url.match(/^\/api\/claims\/([^/]+)\/signed-off$/);

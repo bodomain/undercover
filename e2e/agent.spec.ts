@@ -79,6 +79,10 @@ test("a handler signs off a payout over the limit", async ({
 
   // The backend told the agent's stand-in service on port 8003 to pick the
   // claim back up; the tests never reach the service npm run dev starts.
-  const calls = await request.get("http://127.0.0.1:8003/calls");
-  expect(await calls.json()).toContain("CLM-1020");
+  await expect
+    .poll(async () => {
+      const calls = await request.get("http://127.0.0.1:8003/calls");
+      return (await calls.json()) as string[];
+    })
+    .toContain("CLM-1020");
 });

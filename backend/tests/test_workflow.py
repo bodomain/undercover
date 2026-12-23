@@ -3,7 +3,7 @@ from contextlib import closing
 
 import pytest
 
-import backend.main
+from backend import agent_service
 from backend.tests.claim_requests import decide, pay, sign_off, start
 
 
@@ -222,7 +222,7 @@ def test_the_agent_is_told_once_the_sign_off_is_saved(client, monkeypatch):
     def post(url, **kwargs):
         told.append(client.get("/api/claims/CLM-1002").json())
 
-    monkeypatch.setattr(backend.main.httpx, "post", post)
+    monkeypatch.setattr(agent_service.httpx, "post", post)
     sign_off(client, "CLM-1002", "HND-01")
     assert [claim["status"] for claim in told] == ["in_progress"]
     assert told[0]["sign_off"]["signed_off_by"] == "Dana Whitfield"
