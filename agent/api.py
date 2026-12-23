@@ -164,6 +164,10 @@ def start_run(
     )
 
 
+def get_latest_run() -> dict[str, Any] | None:
+    return _call("GET", "/runs/latest")
+
+
 def list_run_claims(run_id: str) -> list[str]:
     return _call("GET", f"/runs/{run_id}/claims")
 

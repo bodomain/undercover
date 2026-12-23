@@ -561,3 +561,8 @@ p {
 .run-form input {
   width: 7rem;
 }
+
+.evaluation-heading {
+  margin-top: 16px;
+  flex-wrap: wrap;
+}

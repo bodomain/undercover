@@ -71,6 +71,8 @@ export interface Claim {
   status: Status;
   thread_id: string | null;
   attempts: number;
+  evaluation_copy: boolean;
+  evaluation_status: RunStatus | null;
   sign_off: SignOff | null;
   decision: Decision | null;
   payment: Payment | null;
@@ -149,6 +151,50 @@ export interface Run {
   claims: RunClaim[];
 }
 
+export interface EvaluationScores {
+  decision_accuracy: number;
+  accuracy: number;
+  cost_of_mistakes: number;
+  straight_through: number;
+  model_cost_per_claim: number | null;
+  seconds_per_claim: number;
+  seconds: number;
+}
+
+export interface EvaluationSummary {
+  run_id: string;
+  status: RunStatus;
+  concurrency: number;
+  evaluation_set: EvaluationSet;
+  tiny: boolean;
+  model: string;
+  reasoning_effort: string | null;
+  started_at: string;
+  finished_at: string | null;
+  claim_count: number;
+  decided_count: number;
+  scores: EvaluationScores | null;
+}
+
+export interface ScoredClaim {
+  claim_id: string;
+  status: Status;
+  agent_decision: DecisionKind;
+  agent_payout: number;
+  reason: string | null;
+  handler_decision: DecisionKind;
+  handler_payout: number;
+  correct: boolean;
+  mistake_cost: number;
+  model_cost: number | null;
+  active_seconds: number;
+  decided: boolean;
+}
+
+export interface Evaluation extends EvaluationSummary {
+  claims: ScoredClaim[];
+}
+
 export interface Instructions {
   claim: string;
 }
@@ -181,6 +227,8 @@ function post<T>(path: string, body: object): Promise<T> {
   });
 }
 
+const evaluationsPath = "/api/evaluations";
+
 const claimPath = (claimId: string) =>
   `/api/claims/${encodeURIComponent(claimId)}`;
 
@@ -200,6 +248,19 @@ export const api = {
   getLatestRun: () => request<Run | null>("/api/runs/latest"),
   startDispatch: (concurrency: number) =>
     post<{ status: "accepted" }>("/api/dispatches", { concurrency }),
+  listEvaluations: () => request<EvaluationSummary[]>(evaluationsPath),
+  getEvaluation: (runId: string) =>
+    request<Evaluation>(`${evaluationsPath}/${encodeURIComponent(runId)}`),
+  startEvaluation: (
+    concurrency: number,
+    evaluationSet: EvaluationSet,
+    tiny: boolean,
+  ) =>
+    post<{ status: "accepted" }>(evaluationsPath, {
+      concurrency,
+      evaluation_set: evaluationSet,
+      tiny,
+    }),
   signOff: (claimId: string, handlerId: string) =>
     post<Claim>(`${claimPath(claimId)}/sign-off`, { handler_id: handlerId }),
 };

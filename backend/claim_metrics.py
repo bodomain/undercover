@@ -1,17 +1,14 @@
 """Persist usage and active work time for a claim."""
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import Connection, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from backend.database import claims, database, model_usage, run_claims, work_time
+from backend.database import Database, claims, model_usage, run_claims, work_time
 from backend.models import ClaimWorkTime, ModelUsage
 
 router = APIRouter(prefix="/api/claims")
-Database = Annotated[Connection, Depends(database, scope="function")]
 
 
 def require_identity(db: Connection, claim_id: str, run_id: str | None) -> None:

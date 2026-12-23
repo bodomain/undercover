@@ -3,15 +3,15 @@
 import json
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import Connection, RowMapping, and_, insert, or_, select, update
 
 from backend.database import (
+    Database,
     claim_view,
     claims,
-    database,
     model_usage,
     run_claims,
     runs,
@@ -30,7 +30,6 @@ from backend.models import (
 
 router = APIRouter(prefix="/api/runs")
 scoreboard = APIRouter(prefix="/api/evaluations")
-Database = Annotated[Connection, Depends(database, scope="function")]
 
 
 def queue_claims(db: Connection) -> list[str]:

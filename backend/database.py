@@ -9,10 +9,14 @@ holds at most POOL_SIZE.
 
 import json
 import os
-from collections.abc import Iterator
+from asyncio import Semaphore
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
+from fastapi import Depends, Request
+from fastapi.concurrency import contextmanager_in_threadpool
 from sqlalchemy import (
     Boolean,
     Column,
@@ -414,7 +418,22 @@ def prepare(db: Engine) -> None:
         seed(db)
 
 
-def database() -> Iterator[Connection]:
-    """Open the database for one request and commit if the request succeeds."""
-    with engine().connect() as connection, connection.begin():
+@contextmanager
+def transaction() -> Iterator[Connection]:
+    """Commit a request's database work before returning its connection."""
+    with engine().begin() as connection:
         yield connection
+
+
+async def database(request: Request) -> AsyncIterator[Connection]:
+    """Wait for a connection without occupying a synchronous request worker."""
+    slots: Semaphore | None = getattr(request.app.state, "database_slots", None)
+    if slots is None:
+        async with contextmanager_in_threadpool(transaction()) as connection:
+            yield connection
+        return
+    async with slots, contextmanager_in_threadpool(transaction()) as connection:
+        yield connection
+
+
+Database = Annotated[Connection, Depends(database, scope="function")]

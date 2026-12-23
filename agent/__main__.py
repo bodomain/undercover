@@ -18,6 +18,13 @@ def main(args: list[str]) -> None:
     parser.add_argument("claim_id", help="the claim to work")
     options = parser.parse_args(args)
     try:
+        run = api.get_latest_run()
+        if (
+            run
+            and run["status"] == "running"
+            and any(claim["claim_id"] == options.claim_id for claim in run["claims"])
+        ):
+            raise api.Refused("409: A dispatch is already working this claim")
         work_claim(options.claim_id, claim_agent(model()))
     except api.Refused as refusal:
         parser.exit(1, f"{options.claim_id}  not started: {refusal}\n")

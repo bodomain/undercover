@@ -5,6 +5,12 @@ const dollars = new Intl.NumberFormat("en-US", {
   currency: "USD",
 });
 
+const modelDollars = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 4,
+});
+
 const day = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
@@ -23,7 +29,7 @@ export function money(amount: number): string {
 }
 
 export function modelCost(cost: number | null): string {
-  return cost === null ? "Unavailable" : dollars.format(cost);
+  return cost === null ? "Unavailable" : modelDollars.format(cost);
 }
 
 export function seconds(value: number): string {

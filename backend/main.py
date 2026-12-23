@@ -1,28 +1,31 @@
 """The UnderCover backend."""
 
 import json
+from asyncio import Semaphore
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from sqlalchemy import Connection, RowMapping, insert, select, update
 
 from backend import agent_service
 from backend.claim_metrics import router as metrics_router
 from backend.database import (
+    POOL_SIZE,
+    Database,
     claim_view,
     claims,
     customers,
-    database,
     decisions,
     engine,
     handlers,
     payments,
     policies,
     prepare,
+    runs,
     settings,
     steps,
 )
@@ -61,9 +64,10 @@ ATTEMPTS = 2
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Create the database's tables and seed an empty database on startup."""
     prepare(engine())
+    app.state.database_slots = Semaphore(POOL_SIZE)
     yield
 
 
@@ -72,9 +76,6 @@ app.include_router(agent_service.router)
 app.include_router(metrics_router)
 app.include_router(runs_router)
 app.include_router(scoreboard)
-
-
-Database = Annotated[Connection, Depends(database, scope="function")]
 
 
 def now() -> str:
@@ -254,8 +255,14 @@ def list_claims(db: Database) -> list[ClaimSummary]:
 
 @app.get("/api/claims/{claim_id}", operation_id="get_claim")
 def get_claim(claim_id: str, db: Database) -> Claim:
-    """Get one claim in full: the story, the items claimed and the documents."""
-    return to_claim(find_claim(db, claim_id))
+    """Get a claim with its evidence, decision and any evaluation status."""
+    row = find_claim(db, claim_id)
+    claim = to_claim(row)
+    if run_id := row["evaluation_run_id"]:
+        claim.evaluation_status = db.scalar(
+            select(runs.c.status).where(runs.c.run_id == run_id)
+        )
+    return claim
 
 
 @app.get("/api/policies/{policy_id}", operation_id="get_policy")

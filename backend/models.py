@@ -78,6 +78,7 @@ class Claim(BaseModel):
     thread_id: str | None
     attempts: int
     evaluation_copy: bool
+    evaluation_status: RunStatus | None = None
     sign_off: SignOff | None
     decision: Decision | None
     payment: Payment | None

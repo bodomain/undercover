@@ -4,6 +4,10 @@ import { DecisionChip } from "./Chips";
 import { SignOffForm } from "./SignOffForm";
 
 function progress(claim: Claim): string {
+  if (claim.evaluation_status === "stopped")
+    return "The evaluation stopped before deciding this claim.";
+  if (claim.evaluation_status === "finished")
+    return "The evaluation finished without a decision on this claim.";
   if (claim.status === "in_progress")
     return "The agent is working on this claim.";
   if (claim.status === "left_for_handler")
@@ -56,15 +60,30 @@ export function DecisionPanel({
         !payment &&
         claim.status === "decided" && <p className="payment">Not paid yet</p>}
       {decision && claim.status === "waiting_for_sign_off" && (
-        <div className="sign-off">
-          <p>
-            The payment of{" "}
-            <span className="mono">{money(decision.payout)}</span> is over the
-            approval limit and waits for a handler's sign-off.
-          </p>
-          <SignOffForm claimId={claim.claim_id} onSignedOff={onSignedOff} />
-        </div>
+        <HeldPayment
+          claim={claim}
+          payout={decision.payout}
+          onSignedOff={onSignedOff}
+        />
       )}
     </section>
+  );
+}
+
+function HeldPayment({
+  claim,
+  payout,
+  onSignedOff,
+}: Readonly<{ claim: Claim; payout: number; onSignedOff: () => void }>) {
+  if (claim.evaluation_copy)
+    return <p className="payment">Held for sign-off in this evaluation.</p>;
+  return (
+    <div className="sign-off">
+      <p>
+        The payment of <span className="mono">{money(payout)}</span> is over the
+        approval limit and waits for a handler's sign-off.
+      </p>
+      <SignOffForm claimId={claim.claim_id} onSignedOff={onSignedOff} />
+    </div>
   );
 }

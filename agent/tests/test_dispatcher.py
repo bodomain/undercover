@@ -7,6 +7,7 @@ from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
 from langchain_core.messages import AIMessage
 from langgraph.types import RetryPolicy
 
+from agent import __main__ as cli
 from agent import api, dispatcher, harness
 from agent.tests.stub_model import call, stub
 
@@ -170,3 +171,12 @@ def test_each_postgres_saver_uses_the_process_pool(monkeypatch):
     assert harness.checkpointer() is not harness.checkpointer()
     assert [instance[0] for instance in savers] == [pool, pool]
     assert opened == ["postgresql://test"]
+
+
+def test_cli_refuses_claim_assigned_to_active_dispatch(monkeypatch, capsys):
+    api.start_run(3, None, False, "gpt-6-luna", "low")
+    monkeypatch.setattr(cli, "model", lambda: pytest.fail("claim already assigned"))
+    with pytest.raises(SystemExit) as refused:
+        cli.main(["CLM-1001"])
+    assert refused.value.code == 1
+    assert "A dispatch is already working this claim" in capsys.readouterr().err

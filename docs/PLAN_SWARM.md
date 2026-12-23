@@ -72,10 +72,10 @@ Add seeded source records, copy creation and score calculation after dispatch is
 
 Expose the evaluation operations and outcomes in the dashboard so a handler can start work, compare runs and inspect individual misses.
 
-- [ ] Playwright starts an evaluation and the stand-in receives N, set and full or tiny selection. A fixture played through the backend API appears newest first with model, reasoning effort, N, status and every score.
-- [ ] The evaluation detail shows handler and agent decisions and payouts, highlights misses with a label, and links to claim copies. Browser tests verify the held copy has no sign-off form and the queue counts match before and after the evaluation.
-- [ ] Check the queue, instructions, scoreboard and linked claim copy in the Playwright MCP browser in light and dark mode. Verify polling, keyboard access to the forms and clear messages for a busy or unavailable service.
-- [ ] `npm run check` passes with local `.env` credentials unavailable to the test processes.
+- [x] Playwright starts an evaluation and the stand-in receives N, set and full or tiny selection. A fixture played through the backend API appears newest first with model, reasoning effort, N, status and every score.
+- [x] The evaluation detail shows handler and agent decisions and payouts, highlights misses with a label, and links to claim copies. Browser tests verify the held copy has no sign-off form and the queue counts match before and after the evaluation.
+- [x] Check the queue, instructions, scoreboard and linked claim copy in the Playwright MCP browser in light and dark mode. Verify polling, keyboard access to the forms and clear messages for a busy or unavailable service.
+- [x] `npm run check` passes with local `.env` credentials unavailable to the test processes.
 
 ## Phase 6 — Live verification and product docs
 
