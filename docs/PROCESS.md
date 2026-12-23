@@ -31,6 +31,10 @@ When asked to implement the plan, as in "Please implement the plan for the pilot
 
 When the last phase is done, review the whole branch against `main` in the same way and fix what the review finds. Then run `npm run check` and report the results, including what the reviews found and what you changed.
 
+## Live swarm checks
+
+Use the sequence in `docs/PLAN_SWARM.md` after the stubbed checks pass. Reseed once with `npm run seed`. Start an N=3 dispatch, interrupt it and restart the service. Start N=25 to verify recovery and sign-off, then run the full evaluation at N=25 and the tiny held-out evaluation at N=5. Record measured results in `docs/STATUS.md`.
+
 ## Reviewing
 
 The checks show that the code works, but not that it is fit to merge. Every code change gets a review before it is committed.
