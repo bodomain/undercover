@@ -46,27 +46,27 @@ Replace the queue agent with the lab-style graph. Keep durable claim recovery an
 - [x] Dispatcher tests control worker start and finish with barriers. At N=1 claims start oldest first, and at N=3 and N=25 dispatch reaches the available parallelism without exceeding N. Include empty queues and tied submission dates.
 - [x] Stubbed rate-limit and timeout tests verify resumption from the saved model step with the same thread and attempt, one decision and one payment. Exhausted retries leave the claim in progress while other claims finish. A later dispatch picks it up.
 - [x] A non-transient failure is tried twice in the same dispatch and is left for a handler on a second failure. Tests also cover success on the second attempt, a claim already being resumed after sign-off, and the crash windows around starting and paying.
-- [ ] Checkpoint tests verify one saver per invocation over the shared bounded pool, independent claim threads, and cleanup of connections on failure. Concurrent backend tests verify one successful waiting-claim start and one decision and payment record per claim.
-- [ ] `uv run -m agent CLM-1001` still takes the single-claim path. The CLI parser rejects missing claim IDs and the former queue cap. The instructions API and page show the claim instructions.
+- [x] Checkpoint tests verify one saver per invocation over the shared bounded pool, independent claim threads, and cleanup of connections on failure. Concurrent backend tests verify one successful waiting-claim start and one decision and payment record per claim.
+- [x] `uv run -m agent CLM-1001` still takes the single-claim path. The CLI parser rejects missing claim IDs and the former queue cap. The instructions API and page show the claim instructions.
 
 ## Phase 3 — Dispatch admission, queue controls and summary
 
 Connect queue controls to the service and display structured results. This gives handlers the complete dispatch workflow before evaluations use the same admission slot.
 
-- [ ] Simultaneous start requests produce one acceptance and one HTTP 409. Test immediate acknowledgment while a worker is blocked, rejection of N outside 1–25, recovery of the slot after success or failure, and startup marking a persisted running dispatch stopped.
-- [ ] The backend forwards N to the stand-in service. If the service is unreachable, the queue shows that it needs to be running and the start creates no run.
-- [ ] A mixed-outcome fixture verifies persisted decision counts, each held payout, left-for-handler and in-progress rows, model cost and elapsed time. The finished summary remains stable when a later sign-off pays a claim.
-- [ ] Playwright starts a dispatch from the queue with default N=3 and a changed value, checks the request received by the stand-in, and sees linked claim rows and the summary update through polling without a refresh.
+- [x] Simultaneous start requests produce one acceptance and one HTTP 409. Test immediate acknowledgment while a worker is blocked, rejection of N outside 1–25, recovery of the slot after success or failure, and startup marking a persisted running dispatch stopped.
+- [x] The backend forwards N to the stand-in service. If the service is unreachable, the queue shows that it needs to be running and the start creates no run.
+- [x] A mixed-outcome fixture verifies persisted decision counts, each held payout, left-for-handler and in-progress rows, model cost and elapsed time. The finished summary remains stable when a later sign-off pays a claim.
+- [x] Playwright starts a dispatch from the queue with default N=3 and a changed value, checks the request received by the stand-in, and sees linked claim rows and the summary update through polling without a refresh.
 
 ## Phase 4 — Evaluation copies and backend scoring
 
 Add seeded source records, copy creation and score calculation after dispatch is stable. This makes the queue and evaluation use the same claim behavior while keeping the answer key behind scoring.
 
-- [ ] Both labelled sets produce 25 copies for a full run and five for a tiny run. Repeated evaluations use distinct copy IDs and independent progress. Tests verify unchanged queue records and counts, and that dispatch selection and recovery exclude copies.
-- [ ] `get_claim` returns the new ID and the copy's evidence and agent decision without handler answers or answer-key metadata. A sign-off request for a held copy returns 403. The held approval counts as completed with its payout and no payment, and its checkpoint is cleared.
-- [ ] A dispatch blocks an evaluation start and the reverse also returns 409. A stopped evaluation keeps its history, releases admission and has its checkpoints removed on service startup.
-- [ ] A hand-scored six-claim fixture covers a correct decline, an approval $1 high, an approval $10 high, a wrongful decline, a wrongful $200 approval and an undecided claim that should be approved. Verify decision accuracy 3/6, accuracy 2/6, mistakes $1,761 and straight-through 5/6. With $0.06 model cost, 30 seconds of active claim work and a 12-second wall time, verify $0.01 and 5 seconds per claim and 12 seconds for the run.
-- [ ] `npm run seed` on a disposable SQLite database empties the scoreboard and restores the 25-claim queue. The reseed path handles the legacy to-do table on both database engines.
+- [x] Both labelled sets produce 25 copies for a full run and five for a tiny run. Repeated evaluations use distinct copy IDs and independent progress. Tests verify unchanged queue records and counts, and that dispatch selection and recovery exclude copies.
+- [x] `get_claim` returns the new ID and the copy's evidence and agent decision without handler answers or answer-key metadata. A sign-off request for a held copy returns 403. The held approval counts as completed with its payout and no payment, and its checkpoint is cleared.
+- [x] A dispatch blocks an evaluation start and the reverse also returns 409. A stopped evaluation keeps its history, releases admission and has its checkpoints removed on service startup.
+- [x] A hand-scored six-claim fixture covers a correct decline, an approval $1 high, an approval $10 high, a wrongful decline, a wrongful $200 approval and an undecided claim that should be approved. Verify decision accuracy 3/6, accuracy 2/6, mistakes $1,761 and straight-through 5/6. With $0.06 model cost, 30 seconds of active claim work and a 12-second wall time, verify $0.01 and 5 seconds per claim and 12 seconds for the run.
+- [x] `npm run seed` on a disposable SQLite database empties the scoreboard and restores the 25-claim queue. The reseed path handles the legacy to-do table on both database engines.
 
 ## Phase 5 — Scoreboard and browser checks
 

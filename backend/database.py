@@ -40,6 +40,7 @@ CREATE VIEW claim_view AS
 SELECT
     claims.claim_id, claims.record, claims.status, claims.thread_id,
     claims.attempts, claims.signed_off_by, claims.signed_off_at,
+    claims.evaluation_run_id,
     customers.name AS customer_name,
     decisions.decision, decisions.payout, decisions.section, decisions.reason,
     decisions.decided_at,
@@ -100,6 +101,22 @@ claims = Table(
     Column("attempts", Integer, nullable=False),
     Column("signed_off_by", String),
     Column("signed_off_at", String),
+    Column("evaluation_run_id", String, ForeignKey("runs.run_id"), index=True),
+)
+held_out_sources = Table(
+    "held_out_sources",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("record", String, nullable=False),
+)
+answers = Table(
+    "evaluation_answers",
+    metadata,
+    Column("evaluation_set", String, primary_key=True),
+    Column("source_id", String, primary_key=True),
+    Column("decision", String, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("tiny", Boolean, nullable=False),
 )
 decisions = Table(
     "decisions",
@@ -148,6 +165,7 @@ run_claims = Table(
     metadata,
     Column("run_id", String, ForeignKey("runs.run_id"), primary_key=True),
     Column("claim_id", String, ForeignKey("claims.claim_id"), primary_key=True),
+    Column("source_id", String),
     Column("position", Integer, nullable=False),
     Column("snapshot", String),
 )
@@ -189,6 +207,7 @@ claim_view = Table(
     Column("attempts", Integer),
     Column("signed_off_by", String),
     Column("signed_off_at", String),
+    Column("evaluation_run_id", String),
     Column("customer_name", String),
     Column("decision", String),
     Column("payout", Float),
@@ -245,6 +264,34 @@ def dispose() -> None:
 def load(name: str) -> Any:
     """Read one of the JSON files in data/."""
     return json.loads((DATA / name).read_text(encoding="utf-8"))
+
+
+def seed_evaluation_sets(connection: Connection) -> None:
+    """Load private evaluation sources and their handler labels."""
+    connection.execute(
+        held_out_sources.insert(),
+        [
+            {"claim_id": row["claim_id"], "record": json.dumps(row)}
+            for row in load("evals/held_out_claims.json")
+        ],
+    )
+    for evaluation_set, filename in (
+        ("evaluation", "decisions.json"),
+        ("held_out", "held_out_decisions.json"),
+    ):
+        connection.execute(
+            answers.insert(),
+            [
+                {
+                    "evaluation_set": evaluation_set,
+                    "source_id": row["claim_id"],
+                    "decision": row["decision"],
+                    "payout": row["payout"],
+                    "tiny": row["tiny"],
+                }
+                for row in load(f"evals/{filename}")
+            ],
+        )
 
 
 def seed(target: Path | Engine) -> dict[str, int]:
@@ -339,6 +386,7 @@ def seed(target: Path | Engine) -> dict[str, int]:
                 for c in claims_rows
             ],
         )
+        seed_evaluation_sets(connection)
         connection.execute(text(CLAIM_VIEW_DDL))
 
     if isinstance(target, Path):

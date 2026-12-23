@@ -10,15 +10,26 @@ from sqlalchemy import Connection, RowMapping, and_, insert, or_, select, update
 
 from backend.database import (
     claim_view,
+    claims,
     database,
     model_usage,
     run_claims,
     runs,
+    steps,
     work_time,
 )
-from backend.models import FinishRequest, Run, RunClaim, RunRequest
+from backend.evaluations import copy_claims, score_claims, scores
+from backend.models import (
+    Evaluation,
+    EvaluationSummary,
+    FinishRequest,
+    Run,
+    RunClaim,
+    RunRequest,
+)
 
 router = APIRouter(prefix="/api/runs")
+scoreboard = APIRouter(prefix="/api/evaluations")
 Database = Annotated[Connection, Depends(database, scope="function")]
 
 
@@ -26,6 +37,7 @@ def queue_claims(db: Connection) -> list[str]:
     """Select waiting claims and recoverable work in submission order."""
     rows = db.execute(
         select(claim_view.c.claim_id, claim_view.c.record).where(
+            claim_view.c.evaluation_run_id.is_(None),
             or_(
                 claim_view.c.status.in_(("waiting", "in_progress")),
                 and_(
@@ -33,7 +45,7 @@ def queue_claims(db: Connection) -> list[str]:
                     claim_view.c.decision == "approve",
                     claim_view.c.paid_at.is_(None),
                 ),
-            )
+            ),
         )
     )
     ordered = sorted(
@@ -144,15 +156,15 @@ def run_result(db: Connection, row: RowMapping) -> Run:
         seconds=(finished - datetime.fromisoformat(row["started_at"])).total_seconds(),
         model_cost=total_cost([claim.model_cost for claim in claims]),
         active_seconds=sum(claim.active_seconds for claim in claims),
-        summary=dispatch_summary(claims) if row["finished_at"] else None,
+        summary=dispatch_summary(claims)
+        if row["finished_at"] and row["evaluation_set"] is None
+        else None,
     )
 
 
 @router.post("", operation_id="start_run")
 def start_run(request: RunRequest, db: Database) -> Run:
     """Create a run and save its ordered claim membership."""
-    if request.evaluation_set is not None:
-        raise HTTPException(422, "Evaluations are unavailable")
     run_id = str(uuid.uuid4())
     db.execute(
         insert(runs).values(
@@ -162,13 +174,22 @@ def start_run(request: RunRequest, db: Database) -> Run:
             **request.model_dump(),
         )
     )
-    ids = queue_claims(db)
-    if ids:
+    members = (
+        copy_claims(db, run_id, request.evaluation_set, request.tiny)
+        if request.evaluation_set is not None
+        else [(claim_id, None) for claim_id in queue_claims(db)]
+    )
+    if members:
         db.execute(
             insert(run_claims),
             [
-                {"run_id": run_id, "claim_id": claim_id, "position": position}
-                for position, claim_id in enumerate(ids)
+                {
+                    "run_id": run_id,
+                    "claim_id": claim_id,
+                    "position": position,
+                    "source_id": source_id,
+                }
+                for position, (claim_id, source_id) in enumerate(members)
             ],
         )
     return run_result(db, get_run_row(db, run_id))
@@ -230,10 +251,74 @@ def finish_run(run_id: str, request: FinishRequest, db: Database) -> Run:
     return run_result(db, get_run_row(db, run_id))
 
 
+def evaluation_threads(db: Connection, scope: Any) -> list[str]:
+    """Collect all checkpoint threads previously used by ended copies."""
+    current = select(claims.c.thread_id).where(
+        claims.c.evaluation_run_id.in_(scope), claims.c.thread_id.is_not(None)
+    )
+    recorded = (
+        select(steps.c.thread_id)
+        .join(claims, claims.c.claim_id == steps.c.claim_id)
+        .where(claims.c.evaluation_run_id.in_(scope))
+    )
+    return list(db.scalars(current.union(recorded)))
+
+
 @router.post("/stop", operation_id="stop_running_runs")
 def stop_running_runs(db: Database) -> list[str]:
-    """Mark interrupted runs stopped and return evaluation threads for cleanup."""
+    """Mark interrupted runs stopped and return spent evaluation threads."""
     running = db.scalars(select(runs.c.run_id).where(runs.c.status == "running")).all()
     for run_id in running:
         settle(db, run_id, "stopped")
-    return []
+    ended_evaluations = select(runs.c.run_id).where(
+        runs.c.evaluation_set.is_not(None), runs.c.status != "running"
+    )
+    return evaluation_threads(db, ended_evaluations)
+
+
+@router.get("/{run_id}/evaluation-threads", operation_id="list_evaluation_threads")
+def list_evaluation_threads(run_id: str, db: Database) -> list[str]:
+    """Return saved thread IDs eligible for evaluation cleanup."""
+    scope = select(runs.c.run_id).where(
+        runs.c.run_id == run_id,
+        runs.c.evaluation_set.is_not(None),
+        runs.c.status != "running",
+    )
+    return evaluation_threads(db, scope)
+
+
+def evaluation_result(db: Connection, row: RowMapping) -> Evaluation:
+    """Compare evaluation copies with their handler decisions."""
+    run = run_result(db, row)
+    if run.evaluation_set is None:
+        raise HTTPException(404, "Evaluation not found")
+    results = score_claims(db, run.run_id, run.evaluation_set, run.claims)
+    return Evaluation(
+        **row,
+        claim_count=len(results),
+        decided_count=sum(claim.decided for claim in results),
+        scores=scores(results, run.model_cost, run.seconds)
+        if run.status == "finished"
+        else None,
+        claims=results,
+    )
+
+
+@scoreboard.get("", operation_id="list_evaluations")
+def list_evaluations(db: Database) -> list[EvaluationSummary]:
+    """Return evaluation summaries with the newest first."""
+    rows = db.execute(
+        select(runs)
+        .where(runs.c.evaluation_set.is_not(None))
+        .order_by(runs.c.started_at.desc(), runs.c.run_id.desc())
+    ).mappings()
+    return [
+        EvaluationSummary.model_validate(evaluation_result(db, row).model_dump())
+        for row in rows
+    ]
+
+
+@scoreboard.get("/{run_id}", operation_id="get_evaluation")
+def get_evaluation(run_id: str, db: Database) -> Evaluation:
+    """Return one evaluation with paired claim decisions and payouts."""
+    return evaluation_result(db, get_run_row(db, run_id))

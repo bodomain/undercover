@@ -54,6 +54,7 @@ from backend.models import (
 )
 from backend.payout import work_out_payout
 from backend.runs import router as runs_router
+from backend.runs import scoreboard
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
 ATTEMPTS = 2
@@ -70,6 +71,7 @@ app = FastAPI(title="UnderCover", lifespan=lifespan)
 app.include_router(agent_service.router)
 app.include_router(metrics_router)
 app.include_router(runs_router)
+app.include_router(scoreboard)
 
 
 Database = Annotated[Connection, Depends(database, scope="function")]
@@ -169,6 +171,7 @@ def to_claim(row: RowMapping) -> Claim:
             "customer_name": row["customer_name"],
             "thread_id": row["thread_id"],
             "attempts": row["attempts"],
+            "evaluation_copy": row["evaluation_run_id"] is not None,
             "sign_off": sign_off,
             "decision": decision,
             "payment": payment,
@@ -241,7 +244,11 @@ def health() -> dict[str, str]:
 @app.get("/api/claims", operation_id="list_claims")
 def list_claims(db: Database) -> list[ClaimSummary]:
     """List every claim in the queue, in id order."""
-    rows = db.execute(select(claim_view).order_by(claim_view.c.claim_id)).mappings()
+    rows = db.execute(
+        select(claim_view)
+        .where(claim_view.c.evaluation_run_id.is_(None))
+        .order_by(claim_view.c.claim_id)
+    ).mappings()
     return [to_summary(row) for row in rows]
 
 
@@ -439,6 +446,8 @@ def sign_off_claim(
 ) -> Claim:
     """Record a handler's sign-off on a held payout, which hands the claim back."""
     claim = lock_claim(db, claim_id)
+    if claim["evaluation_run_id"] is not None:
+        raise HTTPException(403, "Evaluation claims cannot be signed off.")
     if claim["status"] != "waiting_for_sign_off":
         raise not_held(claim_id)
     row = (

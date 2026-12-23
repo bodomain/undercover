@@ -182,3 +182,7 @@ def record_work_time(claim_id: str, work: dict[str, Any]) -> dict[str, Any]:
 
 def stop_running_runs() -> list[str]:
     return _call("POST", "/runs/stop")
+
+
+def list_evaluation_threads(run_id: str) -> list[str]:
+    return _call("GET", f"/runs/{run_id}/evaluation-threads")

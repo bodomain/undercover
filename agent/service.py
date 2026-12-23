@@ -22,16 +22,20 @@ admission = Lock()
 EvaluationSet = Literal["evaluation", "held_out"]
 
 
+def clear_threads(threads: list[str]) -> None:
+    """Remove spent evaluation checkpoints from the claim checkpointer."""
+    if threads:
+        saver = harness.checkpointer()
+        for thread in threads:
+            saver.delete_thread(thread)
+
+
 def recover_runs() -> None:
     """Finish recovering saved runs when the backend finishes starting."""
     attempts = 20
     for attempt in range(attempts):
         try:
-            threads = api.stop_running_runs()
-            if threads:
-                saver = harness.checkpointer()
-                for thread in threads:
-                    saver.delete_thread(thread)
+            clear_threads(api.stop_running_runs())
             return
         except httpx.TransportError:
             if attempt == attempts - 1:
@@ -86,6 +90,8 @@ def execute_run(
         try:
             if run_id is not None:
                 api.finish_run(run_id, status)
+                if evaluation_set is not None:
+                    clear_threads(api.list_evaluation_threads(run_id))
         finally:
             admission.release()
         get_client().flush()

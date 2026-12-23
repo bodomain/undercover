@@ -77,6 +77,7 @@ class Claim(BaseModel):
     status: Status
     thread_id: str | None
     attempts: int
+    evaluation_copy: bool
     sign_off: SignOff | None
     decision: Decision | None
     payment: Payment | None
@@ -234,6 +235,50 @@ class Run(BaseModel):
     active_seconds: float
     claims: list[RunClaim]
     summary: str | None
+
+
+class EvaluationScores(BaseModel):
+    decision_accuracy: float
+    accuracy: float
+    cost_of_mistakes: float
+    straight_through: float
+    model_cost_per_claim: float | None
+    seconds_per_claim: float
+    seconds: float
+
+
+class ScoredClaim(BaseModel):
+    claim_id: str
+    status: Status
+    agent_decision: DecisionKind
+    agent_payout: float
+    reason: str | None
+    handler_decision: DecisionKind
+    handler_payout: float
+    correct: bool
+    mistake_cost: float
+    model_cost: float | None
+    active_seconds: float
+    decided: bool
+
+
+class EvaluationSummary(BaseModel):
+    run_id: str
+    status: RunStatus
+    concurrency: int
+    evaluation_set: EvaluationSet
+    tiny: bool
+    model: str
+    reasoning_effort: str | None
+    started_at: str
+    finished_at: str | None
+    claim_count: int
+    decided_count: int
+    scores: EvaluationScores | None
+
+
+class Evaluation(EvaluationSummary):
+    claims: list[ScoredClaim]
 
 
 class PayoutRequest(BaseModel):

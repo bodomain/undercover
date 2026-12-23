@@ -7,11 +7,11 @@ from sqlalchemy import Connection, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from backend.database import claims, database, model_usage, runs, work_time
+from backend.database import claims, database, model_usage, run_claims, work_time
 from backend.models import ClaimWorkTime, ModelUsage
 
 router = APIRouter(prefix="/api/claims")
-Database = Annotated[Connection, Depends(database)]
+Database = Annotated[Connection, Depends(database, scope="function")]
 
 
 def require_identity(db: Connection, claim_id: str, run_id: str | None) -> None:
@@ -23,9 +23,14 @@ def require_identity(db: Connection, claim_id: str, run_id: str | None) -> None:
         raise HTTPException(404, f"Claim {claim_id} not found")
     if (
         run_id is not None
-        and db.scalar(select(runs.c.run_id).where(runs.c.run_id == run_id)) is None
+        and db.scalar(
+            select(run_claims.c.claim_id).where(
+                run_claims.c.run_id == run_id, run_claims.c.claim_id == claim_id
+            )
+        )
+        is None
     ):
-        raise HTTPException(404, f"Run {run_id} not found")
+        raise HTTPException(404, f"Claim {claim_id} does not belong to run {run_id}")
 
 
 @router.put("/{claim_id}/model-usage", operation_id="record_model_usage")

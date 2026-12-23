@@ -388,6 +388,8 @@ def invoke_attempt(
 def work_claim(claim_id: str, agent: ClaimAgent, run_id: str | None = None) -> str:
     """Work one claim, carrying on an interrupted one, and report how it ended."""
     claim = api.get_claim(claim_id)
+    if claim["evaluation_copy"] and run_id is None:
+        raise api.Refused("403: Evaluation claims belong to their evaluation")
     if claim["status"] == "in_progress" or approval_due(claim):
         return carry_on(claim, agent, run_id)
     thread_id = str(uuid.uuid4())
