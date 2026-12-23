@@ -1,84 +1,75 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
+from backend.tests.claim_requests import decide, pay, start
 
-def start_run(client, cap=5):
-    return client.post("/api/runs", json={"cap": cap})
-
-
-def write(client, run_id, *todos):
-    return client.put(
-        f"/api/runs/{run_id}/todos",
-        json={"todos": [{"content": c, "status": s} for c, s in todos]},
-    )
-
-
-def test_no_run_yet(client):
-    response = client.get("/api/runs/latest")
-    assert response.status_code == 200
-    assert response.json() is None
+SETTINGS = {
+    "concurrency": 3,
+    "evaluation_set": None,
+    "tiny": False,
+    "model": "gpt-6-luna",
+    "reasoning_effort": "low",
+}
 
 
-def test_start_a_run(client):
-    run = start_run(client).json()
-    assert run["cap"] == 5
+def test_dispatch_membership_and_model(client):
+    assert client.get("/api/runs/latest").json() is None
+    run = client.post("/api/runs", json=SETTINGS).json()
     assert run["status"] == "running"
-    assert run["started_at"]
-    assert (run["finished_at"], run["summary"], run["todos"]) == (None, None, [])
-    assert client.get("/api/runs/latest").json() == run
-
-
-@pytest.mark.parametrize("cap", [0, -1])
-def test_a_run_needs_a_cap(client, cap):
-    assert start_run(client, cap).status_code == 422
-
-
-def test_write_todos_replaces_the_list(client):
-    run_id = start_run(client).json()["run_id"]
-    write(client, run_id, ("CLM-1001", "to_do"), ("CLM-1002", "to_do"))
-    run = write(
-        client,
-        run_id,
-        ("CLM-1001", "done"),
-        ("CLM-1002", "in_progress"),
-        ("Write the summary", "to_do"),
-    ).json()
-    assert run["todos"] == [
-        {"content": "CLM-1001", "status": "done"},
-        {"content": "CLM-1002", "status": "in_progress"},
-        {"content": "Write the summary", "status": "to_do"},
-    ]
-    assert client.get("/api/runs/latest").json()["todos"] == run["todos"]
-
-
-def test_invalid_todos(client):
-    run_id = start_run(client).json()["run_id"]
-    assert write(client, run_id, ("CLM-1001", "blocked")).status_code == 422
-    assert write(client, run_id, ("", "to_do")).status_code == 422
-    assert write(client, "RUN-9", ("CLM-1001", "to_do")).status_code == 404
-
-
-def test_finish_a_run(client):
-    run_id = start_run(client).json()["run_id"]
-    write(client, run_id, ("CLM-1001", "done"))
-    finish = client.post(
-        f"/api/runs/{run_id}/finish", json={"summary": "Worked 1 claim."}
+    assert (run["model"], run["reasoning_effort"]) == ("gpt-6-luna", "low")
+    assert run["summary"] is None
+    assert len(run["claims"]) == 25
+    ids = client.get(f"/api/runs/{run['run_id']}/claims").json()
+    expected = sorted(
+        client.get("/api/claims").json(),
+        key=lambda c: (c["submitted_on"], c["claim_id"]),
     )
-    run = finish.json()
-    assert (run["status"], run["summary"]) == ("finished", "Worked 1 claim.")
-    assert run["finished_at"]
-    assert run["todos"] == [{"content": "CLM-1001", "status": "done"}]
-    assert write(client, run_id, ("CLM-1001", "to_do")).status_code == 409
-    again = client.post(f"/api/runs/{run_id}/finish", json={"summary": "Again."})
-    assert again.status_code == 409
-
-    newer = start_run(client, 2).json()
-    assert client.get("/api/runs/latest").json()["run_id"] == newer["run_id"]
+    assert ids == [row["claim_id"] for row in expected]
 
 
-def test_finish_needs_a_summary_and_a_known_run(client):
-    run_id = start_run(client).json()["run_id"]
-    empty = client.post(f"/api/runs/{run_id}/finish", json={"summary": ""})
-    assert empty.status_code == 422
-    unknown = client.post("/api/runs/RUN-9/finish", json={"summary": "Done."})
-    assert unknown.status_code == 404
-    assert unknown.json()["detail"] == "Run RUN-9 not found"
+@pytest.mark.parametrize("concurrency", [0, 26, 1.5])
+def test_dispatch_concurrency_validated(client, concurrency):
+    assert (
+        client.post(
+            "/api/runs", json=SETTINGS | {"concurrency": concurrency}
+        ).status_code
+        == 422
+    )
+
+
+def test_a_finished_run_keeps_its_claim_snapshots(client):
+    run_id = client.post("/api/runs", json=SETTINGS).json()["run_id"]
+    start(client, "CLM-1001")
+    finish = f"/api/runs/{run_id}/finish"
+    ended = client.post(finish, json={"status": "finished"}).json()
+    assert "CLM-1001 still in progress" in ended["summary"]
+    assert client.post(finish, json={"status": "stopped"}).status_code == 409
+    client.post("/api/claims/CLM-1001/failure", json={"reason": "Model error"})
+    assert client.get("/api/runs/latest").json() == ended
+
+
+def test_two_starts_compete_for_one_attempt(client):
+    def start_claim(number):
+        return client.post(
+            "/api/claims/CLM-1001/start", json={"thread_id": str(number)}
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(start_claim, range(2)))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    assert client.get("/api/claims/CLM-1001").json()["attempts"] == 1
+
+
+def test_concurrent_replays_keep_one_decision_and_payment(client):
+
+    claim_id = "CLM-1001"
+    start(client, claim_id)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        decisions = list(
+            pool.map(lambda _: decide(client, claim_id, "approve", 420), range(2))
+        )
+        payments = list(pool.map(lambda _: pay(client, claim_id, 420), range(2)))
+    assert all(response.status_code == 200 for response in decisions + payments)
+    assert decisions[0].json()["decision"] == decisions[1].json()["decision"]
+    assert payments[0].json() == payments[1].json()

@@ -61,8 +61,8 @@ def test_accounting_replays_do_not_double_count():
 def test_work_elapsed_excludes_time_between_runs(monkeypatch):
 
     claim_id = "CLM-1001"
-    first_run = api.start_run(1)["run_id"]
-    second_run = api.start_run(1)["run_id"]
+    first_run = api.start_run(1, None, False, "gpt-6-luna", "low")["run_id"]
+    second_run = api.start_run(1, None, False, "gpt-6-luna", "low")["run_id"]
     monkeypatch.setattr(claim_work, "monotonic", lambda: 10)
     claim_work.ClaimWork(claim_id, first_run, "thread", 1, started=7).record_time()
     monkeypatch.setattr(claim_work, "monotonic", lambda: 100)

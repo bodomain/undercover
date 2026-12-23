@@ -10,7 +10,7 @@ from langfuse import get_client
 from pydantic import BaseModel
 
 from agent import api
-from agent.harness import carry_on, claim_agent, model, postgres_saver
+from agent.harness import carry_on, claim_agent, model, reserve_claim
 
 app = FastAPI(title="UnderCover Agent")
 
@@ -25,8 +25,11 @@ class Report(BaseModel):
 @app.post("/api/claims/{claim_id}/signed-off", operation_id="signed_off")
 def signed_off(claim_id: str) -> Report:
     """Pick up the claim a handler has signed off, and pay it."""
-    with postgres_saver() as saver:
-        agent = claim_agent(model(), saver)
-        line = carry_on(api.get_claim(claim_id), agent)
+    with reserve_claim(claim_id, wait=True):
+        claim = api.get_claim(claim_id)
+        if claim["status"] == "in_progress":
+            line = carry_on(claim, claim_agent(model()))
+        else:
+            line = f"{claim_id}  {claim['status']}"
     get_client().flush()  # the claim's traces reach Langfuse before the reply
     return Report(claim_id=claim_id, report=line)

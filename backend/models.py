@@ -11,7 +11,8 @@ Status = Literal[
 ]
 DecisionKind = Literal["approve", "decline", "refer"]
 StepKind = Literal["tool_call", "tool_result", "message", "reading", "error"]
-TodoStatus = Literal["to_do", "in_progress", "done", "left_for_handler"]
+EvaluationSet = Literal["evaluation", "held_out"]
+RunStatus = Literal["running", "finished", "stopped"]
 DocumentName = Literal["policy_wording", "claims_manual"]
 
 
@@ -126,7 +127,6 @@ class Step(BaseModel):
 
 
 class Instructions(BaseModel):
-    queue: str
     claim: str
 
 
@@ -188,31 +188,52 @@ class FailureRequest(BaseModel):
     reason: str = Field(min_length=1, description="What went wrong")
 
 
-class Todo(BaseModel):
-    content: str = Field(min_length=1)
-    status: TodoStatus
+class DispatchRequest(BaseModel):
+    concurrency: int = Field(strict=True, ge=1, le=25)
+
+
+class EvaluationRequest(DispatchRequest):
+    evaluation_set: EvaluationSet
+    tiny: bool
+
+
+class RunRequest(DispatchRequest):
+    evaluation_set: EvaluationSet | None
+    tiny: bool
+    model: str
+    reasoning_effort: str | None
+
+
+class FinishRequest(BaseModel):
+    status: Literal["finished", "stopped"]
+
+
+class RunClaim(BaseModel):
+    claim_id: str
+    status: Status
+    decision: DecisionKind | None
+    payout: float | None
+    payment_due: bool
+    reason: str | None
+    model_cost: float | None
+    active_seconds: float
 
 
 class Run(BaseModel):
     run_id: str
-    cap: int
-    status: Literal["running", "finished"]
+    status: RunStatus
+    concurrency: int
+    evaluation_set: EvaluationSet | None
+    tiny: bool
+    model: str
+    reasoning_effort: str | None
     started_at: str
     finished_at: str | None
+    seconds: float
+    model_cost: float | None
+    active_seconds: float
+    claims: list[RunClaim]
     summary: str | None
-    todos: list[Todo]
-
-
-class RunRequest(BaseModel):
-    cap: int = Field(ge=1, description="The most claims the run can work")
-
-
-class TodosRequest(BaseModel):
-    todos: list[Todo]
-
-
-class FinishRequest(BaseModel):
-    summary: str = Field(min_length=1, description="The summary for the handlers")
 
 
 class PayoutRequest(BaseModel):

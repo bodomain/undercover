@@ -1,7 +1,7 @@
 """The UnderCover backend's API: one function for each operation the agent uses."""
 
 import os
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, Field
@@ -61,11 +61,6 @@ class PayoutLine(BaseModel):
         default=0,
         description="For meals without receipts, the length of the delay in hours",
     )
-
-
-class Todo(TypedDict):
-    content: str
-    status: Literal["to_do", "in_progress", "done", "left_for_handler"]
 
 
 class Refused(Exception):
@@ -149,20 +144,32 @@ def fail_claim(claim_id: str, reason: str) -> dict[str, Any]:
     return _call("POST", f"/claims/{claim_id}/failure", json={"reason": reason})
 
 
-def start_run(cap: int) -> dict[str, Any]:
-    return _call("POST", "/runs", json={"cap": cap})
+def start_run(
+    concurrency: int,
+    evaluation_set: str | None,
+    tiny: bool,
+    model: str,
+    reasoning_effort: str | None,
+) -> dict[str, Any]:
+    return _call(
+        "POST",
+        "/runs",
+        json={
+            "concurrency": concurrency,
+            "evaluation_set": evaluation_set,
+            "tiny": tiny,
+            "model": model,
+            "reasoning_effort": reasoning_effort,
+        },
+    )
 
 
-def get_latest_run() -> dict[str, Any] | None:
-    return _call("GET", "/runs/latest")
+def list_run_claims(run_id: str) -> list[str]:
+    return _call("GET", f"/runs/{run_id}/claims")
 
 
-def write_todos(run_id: str, todos: list[Todo]) -> dict[str, Any]:
-    return _call("PUT", f"/runs/{run_id}/todos", json={"todos": todos})
-
-
-def finish_run(run_id: str, summary: str) -> dict[str, Any]:
-    return _call("POST", f"/runs/{run_id}/finish", json={"summary": summary})
+def finish_run(run_id: str, status: Literal["finished", "stopped"]) -> dict[str, Any]:
+    return _call("POST", f"/runs/{run_id}/finish", json={"status": status})
 
 
 def record_model_usage(claim_id: str, usage: dict[str, Any]) -> dict[str, Any]:

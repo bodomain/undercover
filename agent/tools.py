@@ -1,14 +1,10 @@
-"""The agents' tools. The claim agent's tools, list_claims and write_todos call the
-backend operations they are named after, and work_claim hands a claim to a claim agent.
-The system pays an approved claim, so the claim agent has no payment tool.
-"""
+"""The claim agent's tools call the backend operations they are named after."""
 
 import json
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Annotated
 
-from langchain.tools import ToolException, ToolRuntime, tool
+from langchain.tools import ToolRuntime, tool
 
 from agent import api
 from agent.claim_work import ClaimWork
@@ -20,16 +16,6 @@ class ClaimContext:
 
     claim_id: str
     work: ClaimWork | None = None
-
-
-@dataclass
-class RunContext:
-    """A queue agent's run: its cap, how to work a claim, and the claims started."""
-
-    run_id: str
-    cap: int
-    work_claim: Callable[[str], str]
-    started: set[str] = field(default_factory=set)
 
 
 @tool
@@ -92,32 +78,6 @@ def record_decision(
     return json.dumps(api.record_decision(claim_id, decision, payout, section, reason))
 
 
-@tool
-def list_claims() -> str:
-    """List every claim in the queue, in id order, with its status and decision."""
-    return json.dumps(api.list_claims())
-
-
-@tool
-def write_todos(todos: list[api.Todo], runtime: ToolRuntime[RunContext]) -> str:
-    """Replace the run's to-do list, sending every item with its current status."""
-    return json.dumps(api.write_todos(runtime.context.run_id, todos))
-
-
-@tool
-def work_claim(claim_id: str, runtime: ToolRuntime[RunContext]) -> str:
-    """Hand one claim to a new claim agent, which reports back in one line."""
-    run = runtime.context
-    if claim_id not in run.started and len(run.started) >= run.cap:
-        started = ", ".join(sorted(run.started))
-        raise ToolException(
-            f"this run can work {run.cap} claims, and has started {started}"
-        )
-    report = run.work_claim(claim_id)
-    run.started.add(claim_id)
-    return report
-
-
 CLAIM_TOOLS = [
     get_claim,
     get_policy,
@@ -127,4 +87,3 @@ CLAIM_TOOLS = [
     record_decision,
     calculate_payout,
 ]
-QUEUE_TOOLS = [list_claims, write_todos, work_claim]

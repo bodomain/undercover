@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Connection,
     Engine,
@@ -133,19 +134,22 @@ runs = Table(
     "runs",
     metadata,
     Column("run_id", String, primary_key=True),
-    Column("cap", Integer, nullable=False),
+    Column("concurrency", Integer, nullable=False),
+    Column("evaluation_set", String),
+    Column("tiny", Boolean, nullable=False),
+    Column("model", String, nullable=False),
+    Column("reasoning_effort", String),
     Column("status", String, nullable=False),
     Column("started_at", String, nullable=False),
     Column("finished_at", String),
-    Column("summary", String),
 )
-todos = Table(
-    "todos",
+run_claims = Table(
+    "run_claims",
     metadata,
     Column("run_id", String, ForeignKey("runs.run_id"), primary_key=True),
-    Column("position", Integer, primary_key=True),
-    Column("content", String, nullable=False),
-    Column("status", String, nullable=False),
+    Column("claim_id", String, ForeignKey("claims.claim_id"), primary_key=True),
+    Column("position", Integer, nullable=False),
+    Column("snapshot", String),
 )
 
 model_usage = Table(
@@ -263,6 +267,14 @@ def seed(target: Path | Engine) -> dict[str, int]:
             connection.commit()
     with db.connect() as connection:
         connection.execute(text("DROP VIEW IF EXISTS claim_view"))
+        connection.execute(text("DROP TABLE IF EXISTS todos"))
+        for checkpoint_table in (
+            "checkpoint_writes",
+            "checkpoint_blobs",
+            "checkpoints",
+        ):
+            connection.execute(text(f"DROP TABLE IF EXISTS {checkpoint_table}"))  # noqa: S608
+        connection.execute(text("DROP TABLE IF EXISTS checkpoint_migrations"))
         connection.commit()
     metadata.drop_all(db)
     metadata.create_all(db)

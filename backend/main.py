@@ -2,7 +2,6 @@
 
 import json
 import os
-import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
@@ -11,7 +10,7 @@ from typing import Annotated
 
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
-from sqlalchemy import Connection, RowMapping, delete, insert, select, update
+from sqlalchemy import Connection, RowMapping, insert, select, update
 
 from backend.claim_metrics import router as metrics_router
 from backend.database import (
@@ -25,10 +24,8 @@ from backend.database import (
     payments,
     policies,
     prepare,
-    runs,
     settings,
     steps,
-    todos,
 )
 from backend.documents import contents, search, sections, titles
 from backend.models import (
@@ -38,7 +35,6 @@ from backend.models import (
     DecisionRequest,
     DocumentName,
     FailureRequest,
-    FinishRequest,
     Handler,
     Instructions,
     Payment,
@@ -48,8 +44,6 @@ from backend.models import (
     PayoutStep,
     Policy,
     PreviousClaim,
-    Run,
-    RunRequest,
     Section,
     SectionMatch,
     SignOff,
@@ -58,10 +52,9 @@ from backend.models import (
     Step,
     StepKind,
     StepRequest,
-    Todo,
-    TodosRequest,
 )
 from backend.payout import work_out_payout
+from backend.runs import router as runs_router
 
 INSTRUCTIONS = Path(__file__).parent / "instructions"
 ATTEMPTS = 2
@@ -77,9 +70,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
 app.include_router(metrics_router)
+app.include_router(runs_router)
 
 
-Database = Annotated[Connection, Depends(database)]
+Database = Annotated[Connection, Depends(database, scope="function")]
 
 
 def now() -> str:
@@ -107,6 +101,23 @@ def find_claim(db: Connection, claim_id: str) -> RowMapping:
     if row is None:
         raise HTTPException(404, f"Claim {claim_id} not found")
     return row
+
+
+def lock_claim(db: Connection, claim_id: str) -> RowMapping:
+    """Serialize writes to a claim before reading its workflow state."""
+    if db.dialect.name == "postgresql":
+        db.execute(
+            select(claims.c.claim_id)
+            .where(claims.c.claim_id == claim_id)
+            .with_for_update()
+        )
+    else:
+        db.execute(
+            update(claims)
+            .where(claims.c.claim_id == claim_id)
+            .values(status=claims.c.status)
+        )
+    return find_claim(db, claim_id)
 
 
 def find_policy(db: Connection, policy_id: str) -> str:
@@ -217,27 +228,6 @@ def add_step(
     )
 
 
-def find_run(db: Connection, run_id: str) -> Run:
-    """Return one run with its to-do list, or raise a 404."""
-    row = db.execute(select(runs).where(runs.c.run_id == run_id)).mappings().fetchone()
-    if row is None:
-        raise HTTPException(404, f"Run {run_id} not found")
-    todo_rows = db.execute(
-        select(todos.c.content, todos.c.status)
-        .where(todos.c.run_id == run_id)
-        .order_by(todos.c.position)
-    ).mappings()
-    return Run(**row, todos=[Todo(**todo) for todo in todo_rows])
-
-
-def running_run(db: Connection, run_id: str) -> Run:
-    """Return a run that is still running, or raise a 404 or a 409."""
-    run = find_run(db, run_id)
-    if run.status != "running":
-        raise HTTPException(409, f"Run {run_id} has finished")
-    return run
-
-
 def not_held(claim_id: str) -> HTTPException:
     """The 409 for a claim that isn't waiting for a handler's sign-off."""
     return HTTPException(409, f"Claim {claim_id} is not waiting for sign-off")
@@ -287,10 +277,9 @@ def get_claim_history(customer_id: str, db: Database) -> list[PreviousClaim]:
 
 @app.get("/api/instructions", operation_id="get_instructions")
 def get_instructions(db: Database) -> Instructions:
-    """Get the agent's instructions for running the queue and for working a claim."""
-    queue = (INSTRUCTIONS / "queue.md").read_text(encoding="utf-8")
+    """Get the agent's instructions for working a claim."""
     claim = (INSTRUCTIONS / "claim.md").read_text(encoding="utf-8")
-    return Instructions(queue=queue, claim=f"{claim}\n{contents(db)}")
+    return Instructions(claim=f"{claim}\n{contents(db)}")
 
 
 @app.get("/api/documents/search", operation_id="search_documents")
@@ -338,17 +327,18 @@ def list_handlers(db: Database) -> list[Handler]:
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
 def start_claim(claim_id: str, request: StartRequest, db: Database) -> Claim:
     """Start work on a waiting claim, which moves it to in progress."""
-    if find_claim(db, claim_id)["status"] != "waiting":
-        raise HTTPException(409, f"Claim {claim_id} is not waiting")
-    db.execute(
+    changed = db.execute(
         update(claims)
-        .where(claims.c.claim_id == claim_id)
+        .where(claims.c.claim_id == claim_id, claims.c.status == "waiting")
         .values(
             status="in_progress",
             thread_id=request.thread_id,
             attempts=claims.c.attempts + 1,
         )
     )
+    if changed.rowcount != 1:
+        find_claim(db, claim_id)
+        raise HTTPException(409, f"Claim {claim_id} is not waiting")
     return to_claim(find_claim(db, claim_id))
 
 
@@ -382,7 +372,7 @@ def list_steps(claim_id: str, db: Database) -> list[Step]:
 @app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
 def record_decision(claim_id: str, request: DecisionRequest, db: Database) -> Claim:
     """Record the decision on a claim; an approval over the limit waits for sign-off."""
-    claim = find_claim(db, claim_id)
+    claim = lock_claim(db, claim_id)
     payout = round(request.payout, 2)
     if claim["decision"] is not None:
         if claim["decision"] == request.decision and claim["payout"] == payout:
@@ -412,7 +402,7 @@ def record_decision(claim_id: str, request: DecisionRequest, db: Database) -> Cl
 @app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
 def pay_claim(claim_id: str, request: PaymentRequest, db: Database) -> Payment:
     """Pay an approved claim its payout, unless it needs a handler's sign-off."""
-    claim = find_claim(db, claim_id)
+    claim = lock_claim(db, claim_id)
     if claim["decision"] != "approve":
         raise HTTPException(409, f"Claim {claim_id} has not been approved")
     if claim["status"] == "waiting_for_sign_off":
@@ -449,7 +439,7 @@ def sign_off_claim(
     db: Database,
 ) -> Claim:
     """Record a handler's sign-off on a held payout, which hands the claim back."""
-    claim = find_claim(db, claim_id)
+    claim = lock_claim(db, claim_id)
     if claim["status"] != "waiting_for_sign_off":
         raise not_held(claim_id)
     row = (
@@ -465,22 +455,11 @@ def sign_off_claim(
             403,
             f"{handler.name} can't sign off payouts over {dollars(approval_limit(db))}",
         )
-    # Saved in a transaction of its own, before the agent is told: a sign-off
-    # reaches the agent only once it is saved. The status in the WHERE closes
-    # the race with a second sign-off arriving alongside this one.
-    with engine().connect() as connection, connection.begin():
-        signed_off = connection.execute(
-            update(claims)
-            .where(claims.c.claim_id == claim_id)
-            .where(claims.c.status == "waiting_for_sign_off")
-            .values(
-                status="in_progress",
-                signed_off_by=handler.name,
-                signed_off_at=now(),
-            )
-        )
-    if signed_off.rowcount == 0:
-        raise not_held(claim_id)
+    db.execute(
+        update(claims)
+        .where(claims.c.claim_id == claim_id)
+        .values(status="in_progress", signed_off_by=handler.name, signed_off_at=now())
+    )
     background.add_task(notify, claim_id)
     return to_claim(find_claim(db, claim_id))
 
@@ -495,8 +474,8 @@ def notify(claim_id: str) -> None:
 @app.post("/api/claims/{claim_id}/failure", operation_id="fail_claim")
 def fail_claim(claim_id: str, request: FailureRequest, db: Database) -> Claim:
     """Put a failed claim back in the queue, or leave it for a handler after two."""
-    claim = find_claim(db, claim_id)
-    if claim["status"] != "in_progress":
+    claim = lock_claim(db, claim_id)
+    if claim["status"] != "in_progress" or claim["decision"] is not None:
         raise HTTPException(409, f"Claim {claim_id} is not in progress")
     add_step(db, claim_id, claim["thread_id"], "error", request.reason)
     status = "left_for_handler" if claim["attempts"] >= ATTEMPTS else "waiting"
@@ -504,67 +483,3 @@ def fail_claim(claim_id: str, request: FailureRequest, db: Database) -> Claim:
         update(claims).where(claims.c.claim_id == claim_id).values(status=status)
     )
     return to_claim(find_claim(db, claim_id))
-
-
-@app.post("/api/runs", operation_id="start_run")
-def start_run(request: RunRequest, db: Database) -> Run:
-    """Start a run of the agent on the queue, with an empty to-do list."""
-    run_id = str(uuid.uuid4())
-    db.execute(
-        insert(runs).values(
-            run_id=run_id,
-            cap=request.cap,
-            status="running",
-            started_at=now(),
-            finished_at=None,
-            summary=None,
-        )
-    )
-    return find_run(db, run_id)
-
-
-@app.get("/api/runs/latest", operation_id="get_latest_run")
-def get_latest_run(db: Database) -> Run | None:
-    """Get the newest run with its to-do list, or nothing before the first run."""
-    row = (
-        db.execute(
-            select(runs.c.run_id).order_by(
-                runs.c.started_at.desc(), runs.c.run_id.desc()
-            )
-        )
-        .mappings()
-        .fetchone()
-    )
-    return None if row is None else find_run(db, row["run_id"])
-
-
-@app.put("/api/runs/{run_id}/todos", operation_id="write_todos")
-def write_todos(run_id: str, request: TodosRequest, db: Database) -> Run:
-    """Replace the to-do list of a running run."""
-    running_run(db, run_id)
-    db.execute(delete(todos).where(todos.c.run_id == run_id))
-    db.execute(
-        insert(todos),
-        [
-            {
-                "run_id": run_id,
-                "position": position,
-                "content": todo.content,
-                "status": todo.status,
-            }
-            for position, todo in enumerate(request.todos)
-        ],
-    )
-    return find_run(db, run_id)
-
-
-@app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
-def finish_run(run_id: str, request: FinishRequest, db: Database) -> Run:
-    """Finish a run with the agent's summary for the handlers."""
-    running_run(db, run_id)
-    db.execute(
-        update(runs)
-        .where(runs.c.run_id == run_id)
-        .values(status="finished", finished_at=now(), summary=request.summary)
-    )
-    return find_run(db, run_id)
