@@ -355,7 +355,7 @@ def test_command_line_works_one_claim(monkeypatch, capsys):
 
 def test_model_uses_openai_luna(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    monkeypatch.setenv("MODEL_NAME", "openrouter/free")
+    monkeypatch.delenv("MODEL_NAME", raising=False)
     monkeypatch.setenv("OPENAI_BASE_URL", "https://example.test/v1")
 
     llm = harness.model()

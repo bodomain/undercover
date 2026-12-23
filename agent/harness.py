@@ -23,7 +23,7 @@ from langchain.agents.middleware import (
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain.tools import ToolException
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from langfuse.langchain import CallbackHandler
@@ -40,7 +40,9 @@ from psycopg.rows import DictRow, RowFactory, TupleRow, dict_row
 from pydantic import SecretStr
 
 from agent import api
+from agent.claim_work import ClaimWork
 from agent.tools import CLAIM_TOOLS, QUEUE_TOOLS, ClaimContext, RunContext
+from agent.usage import LUNA, LUNA_EFFORT
 
 log = logging.getLogger(__name__)
 
@@ -72,14 +74,21 @@ class ClaimState(TypedDict):
     way: str | None
 
 
+def model_settings() -> tuple[str, str | None]:
+    """Return the chosen OpenAI model ID and explicit reasoning effort."""
+    override = os.getenv("MODEL_NAME")
+    return (override, None) if override else (LUNA, LUNA_EFFORT)
+
+
 def model() -> ChatOpenAI:
     """Connect to GPT-6 Luna through the OpenAI Responses API."""
+    name, effort = model_settings()
     return ChatOpenAI(
-        model="gpt-6-luna",
+        model=name,
         base_url="https://api.openai.com/v1",
         api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
         use_responses_api=True,
-        reasoning={"effort": "low"},
+        reasoning={"effort": effort} if effort else None,
         timeout=120,
         max_retries=5,
     )
@@ -223,6 +232,9 @@ def call_model(llm: BaseChatModel, system: SystemMessage):
         if calls > CLAIM_MODEL_CALLS:
             raise ModelCallLimitExceededError(calls, calls, None, CLAIM_MODEL_CALLS)
         reply = model_with_tools.invoke([system, *state["messages"]], config=config)
+        if work := get_runtime(ClaimContext).context.work:
+            name = getattr(llm, "model_name", LUNA)
+            work.record_model(cast(AIMessage, reply), name)
         if reply.text:
             api.record_step(state["claim_id"], "message", reply.text)
         for tool_call in reply.tool_calls:
@@ -239,13 +251,16 @@ def call_model(llm: BaseChatModel, system: SystemMessage):
 
 def run_tools(state: ClaimState, config: RunnableConfig) -> dict[str, Any]:
     """Run the tools the model asked for, recording what each returned."""
-    result = TOOL_NODE.invoke(state, config, runtime=get_runtime(ClaimContext))
+    runtime = get_runtime(ClaimContext)
+    result = TOOL_NODE.invoke(state, config, runtime=runtime)
     for message in result["messages"]:
         api.record_step(
             state["claim_id"], "tool_result", f"{message.name}: {message.text}"
         )
         if message.artifact:
             api.record_step(state["claim_id"], *message.artifact)
+    if work := runtime.context.work:
+        work.record_time()
     return result
 
 
@@ -313,34 +328,42 @@ def claim_agent(
 
 
 def run_graph(
-    agent: ClaimAgent, input: Any, claim_id: str, config: RunnableConfig
+    agent: ClaimAgent, input: Any, work: ClaimWork, config: RunnableConfig
 ) -> Any:
-    """Invoke one claim's graph in a context of its own, so its work is traced as
-    one trace in the claim's Langfuse session: inside a queue agent's tool the
-    graph would otherwise nest under the queue agent's run, and Langfuse would
-    leave the session off its trace."""
-    return Context().run(
-        agent.invoke,
-        input,
-        config,
-        durability="sync",
-        context=ClaimContext(claim_id),
-    )
+    """Invoke and time one independently traced claim graph."""
+    work.record_time()
+    try:
+        result = Context().run(
+            agent.invoke,
+            input,
+            config,
+            durability="sync",
+            context=ClaimContext(work.claim_id, work),
+        )
+    except Exception:
+        try:
+            work.record_time()
+        except Exception:
+            log.exception("Could not record work time for %s", work.claim_id)
+        raise
+    work.record_time()
+    return result
 
 
-def work_claim(claim_id: str, agent: ClaimAgent) -> str:
+def work_claim(claim_id: str, agent: ClaimAgent, run_id: str | None = None) -> str:
     """Work one claim, carrying on an interrupted one, and report how it ended."""
     claim = api.get_claim(claim_id)
     if claim["status"] == "in_progress":
-        return carry_on(claim, agent)
+        return carry_on(claim, agent, run_id)
     thread_id = str(uuid.uuid4())
-    api.start_claim(claim_id, thread_id)
+    claim = api.start_claim(claim_id, thread_id)
+    work = ClaimWork(claim_id, run_id, thread_id, claim["attempts"])
     reason = NO_DECISION
     try:
         run_graph(
             agent,
             start_state(claim_id),
-            claim_id,
+            work,
             thread_config(claim_id, thread_id),
         )
     except Exception as error:  # a claim that fails must not stop the run
@@ -348,17 +371,20 @@ def work_claim(claim_id: str, agent: ClaimAgent) -> str:
     return finish(claim_id, reason)
 
 
-def carry_on(claim: dict[str, Any], agent: ClaimAgent) -> str:
+def carry_on(
+    claim: dict[str, Any], agent: ClaimAgent, run_id: str | None = None
+) -> str:
     """Carry on a claim in progress from where it stopped, without a new attempt."""
     claim_id, thread_id = claim["claim_id"], claim["thread_id"]
     config = thread_config(claim_id, thread_id)
     state = agent.get_state(config)
+    work = ClaimWork(claim_id, run_id, thread_id, claim["attempts"])
     reason = NO_DECISION
     try:
         if state.next == ("approval",):
-            run_graph(agent, Command(resume=claim["sign_off"]), claim_id, config)
+            run_graph(agent, Command(resume=claim["sign_off"]), work, config)
         elif state.next:
-            run_graph(agent, None, claim_id, config)
+            run_graph(agent, None, work, config)
         else:
             reason = STOPPED
     except Exception as error:  # a claim that fails must not stop the run
@@ -451,7 +477,9 @@ def run_queue(cap: int | None, llm: BaseChatModel, claim_llm: BaseChatModel) -> 
         return
     cap = min(cap or count, count)
     run_id = api.start_run(cap)["run_id"]
-    run = RunContext(run_id, cap, partial(work_claim, agent=claim_agent(claim_llm)))
+    run = RunContext(
+        run_id, cap, partial(work_claim, agent=claim_agent(claim_llm), run_id=run_id)
+    )
     try:
         summary = work_queue(run, queue_agent(llm, cap))
     except Exception as error:

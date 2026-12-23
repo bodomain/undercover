@@ -3,7 +3,7 @@
 import json
 import os
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,10 +13,12 @@ import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from sqlalchemy import Connection, RowMapping, delete, insert, select, update
 
+from backend.claim_metrics import router as metrics_router
 from backend.database import (
     claim_view,
     claims,
     customers,
+    database,
     decisions,
     engine,
     handlers,
@@ -74,12 +76,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
-
-
-def database() -> Iterator[Connection]:
-    """Open the database for one request and commit if the request succeeds."""
-    with engine().connect() as connection, connection.begin():
-        yield connection
+app.include_router(metrics_router)
 
 
 Database = Annotated[Connection, Depends(database)]

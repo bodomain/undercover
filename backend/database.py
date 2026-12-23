@@ -9,11 +9,13 @@ holds at most POOL_SIZE.
 
 import json
 import os
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import (
     Column,
+    Connection,
     Engine,
     Float,
     ForeignKey,
@@ -144,6 +146,33 @@ todos = Table(
     Column("position", Integer, primary_key=True),
     Column("content", String, nullable=False),
     Column("status", String, nullable=False),
+)
+
+model_usage = Table(
+    "model_usage",
+    metadata,
+    Column("claim_id", String, ForeignKey("claims.claim_id"), primary_key=True),
+    Column("response_id", String, primary_key=True),
+    Column("segment_id", String, nullable=False),
+    Column("run_id", String, ForeignKey("runs.run_id"), index=True),
+    Column("thread_id", String, nullable=False),
+    Column("attempt", Integer, nullable=False),
+    Column("model", String, nullable=False),
+    Column("input_tokens", Integer),
+    Column("cached_input_tokens", Integer),
+    Column("cache_write_tokens", Integer),
+    Column("output_tokens", Integer),
+    Column("cost", Float),
+)
+work_time = Table(
+    "work_time",
+    metadata,
+    Column("claim_id", String, ForeignKey("claims.claim_id"), primary_key=True),
+    Column("segment_id", String, primary_key=True),
+    Column("run_id", String, ForeignKey("runs.run_id"), index=True),
+    Column("thread_id", String, nullable=False),
+    Column("attempt", Integer, nullable=False),
+    Column("seconds", Float, nullable=False),
 )
 
 claim_view = Table(
@@ -323,3 +352,9 @@ def prepare(db: Engine) -> None:
         ).scalar_one()
     if count == 0:
         seed(db)
+
+
+def database() -> Iterator[Connection]:
+    """Open the database for one request and commit if the request succeeds."""
+    with engine().connect() as connection, connection.begin():
+        yield connection

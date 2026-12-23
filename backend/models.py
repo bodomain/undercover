@@ -236,3 +236,25 @@ class PayoutResult(BaseModel):
     calculation: list[PayoutStep]
     payout: float
     needs_sign_off: bool
+
+
+class ModelUsage(BaseModel):
+    response_id: str = Field(min_length=1)
+    segment_id: str
+    run_id: str | None
+    thread_id: str
+    attempt: int = Field(ge=1)
+    model: str
+    input_tokens: int | None = Field(ge=0)
+    cached_input_tokens: int | None = Field(ge=0)
+    cache_write_tokens: int | None = Field(ge=0)
+    output_tokens: int | None = Field(ge=0)
+    cost: float | None = Field(ge=0)
+
+
+class ClaimWorkTime(BaseModel):
+    segment_id: str
+    run_id: str | None
+    thread_id: str
+    attempt: int = Field(ge=1)
+    seconds: float = Field(ge=0)

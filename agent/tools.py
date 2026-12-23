@@ -11,6 +11,7 @@ from typing import Annotated
 from langchain.tools import ToolException, ToolRuntime, tool
 
 from agent import api
+from agent.claim_work import ClaimWork
 
 
 @dataclass
@@ -18,6 +19,7 @@ class ClaimContext:
     """The claim a claim agent is working on."""
 
     claim_id: str
+    work: ClaimWork | None = None
 
 
 @dataclass
