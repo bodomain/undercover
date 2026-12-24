@@ -3,7 +3,7 @@
 import os
 from typing import NamedTuple
 
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
@@ -48,6 +48,9 @@ class Usage(NamedTuple):
 
 def usage_of(reply: BaseMessage) -> Usage:
     """Direct OpenAI replies omit cost. Record zero for unreported charges."""
+    if uses_openai() and isinstance(reply, AIMessage) and reply.usage_metadata:
+        tokens = reply.usage_metadata
+        return Usage(tokens["input_tokens"], tokens["output_tokens"], 0.0)
     usage = reply.response_metadata["token_usage"]
     cost = 0.0 if uses_openai() else usage["cost"]
     return Usage(usage["prompt_tokens"], usage["completion_tokens"], cost)

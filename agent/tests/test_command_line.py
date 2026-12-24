@@ -186,3 +186,12 @@ def test_day_three_direct_openai(monkeypatch):
     usage = {"prompt_tokens": 12, "completion_tokens": 3}
     reply = AIMessage(content="ok", response_metadata={"token_usage": usage})
     assert usage_of(reply) == (12, 3, 0.0)
+
+
+def test_openai_responses_usage_without_token_usage(monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_MODEL_PROVIDER", "openai")
+    reply = AIMessage(
+        content="ok",
+        usage_metadata={"input_tokens": 23, "output_tokens": 5, "total_tokens": 28},
+    )
+    assert usage_of(reply) == (23, 5, 0.0)
