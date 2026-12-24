@@ -3,10 +3,12 @@
 from contextlib import nullcontext
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from agent import __main__ as cli
 from agent import harness
 from agent.connection import Refused
+from agent.openrouter import usage_of
 from backend.tests.versions import add_version
 
 
@@ -172,3 +174,15 @@ def test_default_sends_no_reasoning_effort(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     model = harness.model(VERSION | {"reasoning_effort": "default"})
     assert model.reasoning_effort is None
+
+
+def test_day_three_direct_openai(monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_MODEL_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    model = harness.model({"model": "openai/gpt-6-luna", "reasoning_effort": "none"})
+    assert model.openai_api_base == "https://api.openai.com/v1"
+    assert model.model_name == "gpt-6-luna"
+    usage = {"prompt_tokens": 12, "completion_tokens": 3}
+    reply = AIMessage(content="ok", response_metadata={"token_usage": usage})
+    assert usage_of(reply) == (12, 3, 0.0)
